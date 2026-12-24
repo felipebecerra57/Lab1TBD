@@ -1,4 +1,5 @@
 const citaMedicaRepository = require('../repositories/citaMedica.repository');
+const mascotasRepository = require('../repositories/mascotasRepository');
 
 async function getCitas(req, res) {
     try {
@@ -20,6 +21,14 @@ async function getCitasPorMascota(req, res) {
 
         if (!idMascota) {
             return res.status(400).json({ error: 'El id de la mascota es requerido' });
+        }
+
+        // Protección por ownership: un tutor solo puede ver citas de sus propias mascotas
+        if (req.usuario.rol === 'TUTOR') {
+            const mascota = await mascotasRepository.getMascota(idMascota, req.usuario.idUsuario);
+            if (!mascota) {
+                return res.status(403).json({ error: 'No tienes permiso para ver las citas de esta mascota' });
+            }
         }
 
         const citas = await citaMedicaRepository.getCitasPorMascota(idMascota);
@@ -63,6 +72,20 @@ async function actualizarCita(req, res) {
             return res.status(400).json({ error: 'El idCita debe ser un número válido' });
         }
         const {fecha, idVeterinario, idMascota, idSede, estado, modalidad, direccionDomicilio, duracionMin} = req.body;
+
+        // Verificar que la cita exista antes de validar ownership y actualizar
+        const citaExistente = await citaMedicaRepository.getCitaPorId(Number(idCita));
+        if (!citaExistente || citaExistente.length === 0) {
+            return res.status(404).json({ error: 'Cita médica no encontrada' });
+        }
+
+        // Protección por ownership: un tutor solo puede modificar citas de sus propias mascotas
+        if (req.usuario.rol === 'TUTOR') {
+            const mascota = await mascotasRepository.getMascota(citaExistente[0].idMascota, req.usuario.idUsuario);
+            if (!mascota) {
+                return res.status(403).json({ error: 'No tienes permiso para modificar esta cita' });
+            }
+        }
 
         const actualizada = await citaMedicaRepository.actualizarCita(
             Number(idCita),
