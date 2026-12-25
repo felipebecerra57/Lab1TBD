@@ -250,7 +250,11 @@ async function confirmarYAgendar(bloque) {
     router.push('/tutor/mascotas');
   } catch (err) {
     console.error('Error al agendar cita:', err);
-    error.value = err.response?.data?.error || 'No se pudo reservar la cita.';
+    if (err.response?.status === 403) {
+      error.value = 'No tienes permiso para agendar citas para esta mascota. Asegúrate de que sea una de tus mascotas registradas.';
+    } else {
+      error.value = err.response?.data?.error || 'No se pudo reservar la cita.';
+    }
   } finally {
     agendando.value = false;
   }

@@ -1,27 +1,49 @@
 const pool = require('../config/db');
 
-const columnas = `idCita AS "idCita", fecha, idVeterinario AS "idVeterinario", idMascota AS "idMascota", idSede AS "idSede", 
+const columnas = `idCita AS "idCita", fecha, to_char(fecha, 'HH24:MI') AS "hora", idVeterinario AS "idVeterinario", idMascota AS "idMascota", idSede AS "idSede", 
     estado, modalidad, direccionDomicilio AS "direccionDomicilio", duracionMin AS "duracionMin"`;
 
-async function getCitas(idVeterinario = null, idSede = null){
-    const {rows} = await pool.query(
-        `select ${columnas}
+async function getCitas(idVeterinario = null, idSede = null, limit = null, offset = null){
+    let query = `
+        select ${columnas}
         from CitaMedica c
         where ($1::int is null or c.idVeterinario = $1)
-        and ($2::int is null or c.idSede = $2)
-        order by c.fecha desc`,
-        [idVeterinario, idSede]
-    );
+          and ($2::int is null or c.idSede = $2)
+        order by c.fecha desc`;
+
+    const params = [idVeterinario, idSede];
+
+    if (limit !== null) {
+        query += ` LIMIT $${params.length + 1}`;
+        params.push(limit);
+    }
+    if (offset !== null) {
+        query += ` OFFSET $${params.length + 1}`;
+        params.push(offset);
+    }
+
+    const {rows} = await pool.query(query, params);
     return rows;
 }
-async function getCitasPorMascota(idMascota){
-    const {rows} = await pool.query(
-        `select ${columnas} 
+async function getCitasPorMascota(idMascota, limit = null, offset = null){
+    let query = `
+        select ${columnas} 
         from CitaMedica
         where idMascota = $1
-        order by fecha desc`,
-        [idMascota]
-    );
+        order by fecha desc`;
+
+    const params = [idMascota];
+
+    if (limit !== null) {
+        query += ` LIMIT $${params.length + 1}`;
+        params.push(limit);
+    }
+    if (offset !== null) {
+        query += ` OFFSET $${params.length + 1}`;
+        params.push(offset);
+    }
+
+    const {rows} = await pool.query(query, params);
     return rows;
 }
 

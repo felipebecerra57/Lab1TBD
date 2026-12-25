@@ -3,10 +3,15 @@ const mascotasRepository = require('../repositories/mascotasRepository');
 
 async function getCitas(req, res) {
     try {
-        const { idVeterinario, idSede } = req.query;
+        const { idVeterinario, idSede, page = 1, limit = 20 } = req.query;
+        const pPage = Math.max(1, Number(page) || 1);
+        const pLimit = Math.max(1, Math.min(100, Number(limit) || 20));
+        const offset = (pPage - 1) * pLimit;
         const citas = await citaMedicaRepository.getCitas(
             idVeterinario ? Number(idVeterinario) : null,
-            idSede ? Number(idSede) : null
+            idSede ? Number(idSede) : null,
+            pLimit,
+            offset
         );
         return res.status(200).json(citas);
     } catch (error) {
@@ -31,7 +36,12 @@ async function getCitasPorMascota(req, res) {
             }
         }
 
-        const citas = await citaMedicaRepository.getCitasPorMascota(idMascota);
+        const { page = 1, limit = 20 } = req.query;
+        const pPage = Math.max(1, Number(page) || 1);
+        const pLimit = Math.max(1, Math.min(100, Number(limit) || 20));
+        const offset = (pPage - 1) * pLimit;
+
+        const citas = await citaMedicaRepository.getCitasPorMascota(idMascota, pLimit, offset);
         return res.status(200).json(citas);
     } catch (error) {
         console.error('Error al obtener citas por mascota:', error);
@@ -53,6 +63,14 @@ async function crearCita(req, res) {
             return res.status(400).json({
                 error: 'Para la modalidad DOMICILIO es obligatorio indicar direccionDomicilio',
             });
+        }
+
+        // Protección por ownership: un tutor solo puede crear citas para sus propias mascotas
+        if (req.usuario.rol === 'TUTOR') {
+            const mascota = await mascotasRepository.getMascota(idMascota, req.usuario.idUsuario);
+            if (!mascota) {
+                return res.status(403).json({ error: 'No tienes permiso para crear citas para esta mascota' });
+            }
         }
 
         const idCita = await citaMedicaRepository.crearCita(fecha, idVeterinario, idMascota, idSede, estado, modalidad, direccionDomicilio, duracionMin);
@@ -81,9 +99,12 @@ async function actualizarCita(req, res) {
 
         // Protección por ownership: un tutor solo puede modificar citas de sus propias mascotas
         if (req.usuario.rol === 'TUTOR') {
-            const mascota = await mascotasRepository.getMascota(citaExistente[0].idMascota, req.usuario.idUsuario);
+            // Si se intenta cambiar la mascota, validar que la nueva pertenezca al tutor;
+            // si no se envía idMascota, se conserva la de la cita existente.
+            const idMascotaFinal = idMascota ?? citaExistente[0].idMascota;
+            const mascota = await mascotasRepository.getMascota(idMascotaFinal, req.usuario.idUsuario);
             if (!mascota) {
-                return res.status(403).json({ error: 'No tienes permiso para modificar esta cita' });
+                return res.status(403).json({ error: 'No tienes permiso para modificar esta cita o reasignarla a otra mascota' });
             }
         }
 
