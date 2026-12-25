@@ -28,14 +28,18 @@ const proximaCita = computed(() => {
         Number(idCitaMascota) === Number(idM) &&
         fecha >= hoyStr &&
         estado !== 'cancelada' &&
-        estado !== 'atendida'
+        estado !== 'atendida' &&
+        estado !== 'realizada' &&
+        estado !== 'completada'
     );
   });
 
   // Ordena cronológicamente y obtiene la más cercana
   return citasMascota.sort((a, b) => {
-    const fechaA = `${a.fecha?.split('T')[0]}T${a.hora || '00:00'}`;
-    const fechaB = `${b.fecha?.split('T')[0]}T${b.hora || '00:00'}`;
+    const horaA = a.hora || (a.fecha?.includes('T') ? a.fecha.split('T')[1] : '00:00');
+    const horaB = b.hora || (b.fecha?.includes('T') ? b.fecha.split('T')[1] : '00:00');
+    const fechaA = `${a.fecha?.split('T')[0]}T${horaA}`;
+    const fechaB = `${b.fecha?.split('T')[0]}T${horaB}`;
     return new Date(fechaA) - new Date(fechaB);
   })[0] || null;
 });
@@ -69,7 +73,7 @@ function agendarParaEstaMascota() {
     </ul>
     <div v-if="proximaCita" class="alerta-proxima-cita">
       <div class="titulo-cita">
-        📅 <strong>Próxima cita:</strong> {{ formatearFecha(proximaCita.fecha) }} - {{ proximaCita.hora?.slice(0, 5) }}
+        📅 <strong>Próxima cita:</strong> {{ formatearFecha(proximaCita.fecha) }} - {{ (proximaCita.hora || (proximaCita.fecha?.includes('T') ? proximaCita.fecha.split('T')[1] : ''))?.slice(0, 5) }}
       </div>
       <span class="detalle-sub-cita">
         Motivo: {{ proximaCita.motivo || 'Consulta general' }}

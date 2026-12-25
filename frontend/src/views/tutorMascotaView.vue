@@ -99,6 +99,7 @@ function proximaCitaDeMascota(idMascota) {
         fecha >= hoyStr &&
         estado !== 'cancelada' &&
         estado !== 'atendida' &&
+        estado !== 'realizada' &&
         estado !== 'completada'
     );
   });
@@ -124,6 +125,41 @@ async function alCrear() {
   mostrarForm.value = false;
   await cargar();
 }
+
+// Cancelar una cita propia (estado CANCELADA)
+async function cancelarCita(idCita) {
+  if (!confirm('¿Estás seguro de cancelar esta cita?')) return;
+  try {
+    await api.put(`/citas/${idCita}`, { estado: 'CANCELADA' });
+    await cargar(); // recarga mascotas y citas
+  } catch (err) {
+    const msg = err.response?.data?.error || 'No se pudo cancelar la cita.';
+    error.value = msg;
+    alert(msg);
+  }
+}
+
+// Obtiene el nombre de la mascota a partir de su id, usando la lista cargada del tutor
+const nombreMascotaDeCita = (idMascota) => {
+  const m = mascotas.value.find(
+    mascota => Number(mascota.idMascota ?? mascota.idmascota) === Number(idMascota)
+  );
+  return m ? m.nombre : `Mascota #${idMascota}`;
+};
+
+// Citas próximas (programadas y con fecha futura) para mostrar en sección propia
+const citasProximas = computed(() => {
+  const hoy = new Date();
+  const y = hoy.getFullYear();
+  const m = String(hoy.getMonth() + 1).padStart(2, '0');
+  const d = String(hoy.getDate()).padStart(2, '0');
+  const hoyStr = `${y}-${m}-${d}`;
+  return citas.value.filter(c => {
+    const fecha = c.fecha ? (c.fecha.includes('T') ? c.fecha.split('T')[0] : c.fecha.slice(0, 10)) : '';
+    const estado = (c.estado || '').toLowerCase();
+    return fecha >= hoyStr && estado === 'programada';
+  });
+});
 
 function cerrarSesion() {
   localStorage.removeItem('token');
@@ -151,6 +187,33 @@ function cerrarSesion() {
     <MascotaForm v-if="mostrarForm" @creada="alCrear" @cancelar="mostrarForm = false" />
 
     <VacunasPendientes :pendientes="pendientes" />
+
+    <!-- Sección de citas próximas del tutor -->
+    <section v-if="citasProximas.length" class="mis-citas">
+      <h2>Mis citas próximas</h2>
+      <table class="tabla-citas">
+        <thead>
+          <tr>
+            <th>Mascota</th>
+            <th>Fecha</th>
+            <th>Hora</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="c in citasProximas" :key="c.idCita">
+            <td>{{ nombreMascotaDeCita(c.idMascota) }}</td>
+            <td>{{ c.fecha ? (c.fecha.includes('T') ? c.fecha.split('T')[0] : c.fecha.slice(0,10)) : '-' }}</td>
+            <td>{{ c.hora ? c.hora.slice(0,5) : '-' }}</td>
+            <td><span class="estado programada">{{ c.estado }}</span></td>
+            <td>
+              <button class="btn-cancelar" @click="cancelarCita(c.idCita)">Cancelar cita</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
     <p v-if="cargando">Cargando...</p>
     <p v-else-if="error" class="error">{{ error }}</p>
@@ -193,5 +256,56 @@ button {
 .btn-salir {
   background-color: #f1f5f9;
   color: #475569;
+}
+
+/* Mis citas próximas - estilo panel verde similar a vacunas pendientes */
+.mis-citas {
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 2rem; /* espaciado hacia el grid de mascotas */
+}
+.mis-citas h2 {
+  margin: 0 0 0.8rem 0;
+  font-size: 1.1rem;
+  color: #166534;
+}
+.tabla-citas {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+}
+.tabla-citas th, .tabla-citas td {
+  border: 1px solid #bbf7d0;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 0.9rem;
+}
+.tabla-citas th {
+  background-color: #dcfce7;
+  color: #166534;
+  font-weight: 600;
+}
+.estado.programada {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #bbf7d0;
+  color: #166534;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.btn-cancelar {
+  background-color: #2c6e49;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.btn-cancelar:hover {
+  background-color: #225638;
 }
 </style>
