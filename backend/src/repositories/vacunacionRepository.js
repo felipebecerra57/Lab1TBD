@@ -4,7 +4,7 @@ async function aplicarPlan({ idMascota, idVacuna, idVeterinario, idSede, fechaIn
     await pool.query(
         `CALL prc_aplicar_plan_vacunacion(
        $1::int, $2::int, $3::int, $4::int,
-       COALESCE($5::timestamp, CURRENT_TIMESTAMP),
+       COALESCE($5::timestamp, LOCALTIMESTAMP),
        $6::varchar, $7::varchar)`,
         [idMascota, idVacuna, idVeterinario, idSede, fechaInicio ?? null, modalidad, direccionDomicilio ?? null]
     );
@@ -16,7 +16,7 @@ async function listarPorMascota(idMascota, idVacuna){
             vc.numeroDosis AS "numeroDosis", vc.fechaAplicacion::text AS "fechaAplicacion",
             vc.fechaProximaDosis::text AS "fechaProximaDosis" 
         from Vacunacion vc join Vacuna v on vc.idVacuna = v.idVacuna
-        where vc.idVacuna = $2 and ($2::int is null or vc.idVacuna = $2)
+        where vc.idMascota = $1 and ($2::int is null or vc.idVacuna = $2)
         order by v.nombreV, vc.numeroDosis`,
         [ idMascota, idVacuna ?? null]
     );
@@ -58,7 +58,4 @@ async function listarPendientes(dias, idTutor) {
     return rows;
 }
 
-
-
 module.exports = { aplicarPlan, listarPorMascota, listarPendientes};
-
