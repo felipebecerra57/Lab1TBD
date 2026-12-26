@@ -1,5 +1,17 @@
 const citaMedicaRepository = require('../repositories/citaMedica.repository');
 const mascotasRepository = require('../repositories/mascotasRepository');
+const turnoRepository = require('../repositories/turno.repository');
+
+function horaAMinutos(horaValor) {
+    if (horaValor === null || horaValor === undefined) return null;
+    if (horaValor instanceof Date) {
+        return horaValor.getUTCHours() * 60 + horaValor.getUTCMinutes();
+    }
+    const h = String(horaValor);
+    const match = h.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+}
 
 async function getCitas(req, res) {
     try {
@@ -71,6 +83,26 @@ async function crearCita(req, res) {
             if (!mascota) {
                 return res.status(403).json({ error: 'No tienes permiso para crear citas para esta mascota' });
             }
+        }
+
+        // Validar que exista un turno para este veterinario, sede, día y horario
+        const fechaCita = new Date(fecha);
+        const diaSemanaCita = fechaCita.getDay() === 0 ? 7 : fechaCita.getDay(); // ISODOW: 1=lunes...7=domingo
+        const horaCitaMin = fechaCita.getUTCHours() * 60 + fechaCita.getUTCMinutes();
+
+        const turnosVetDia = await turnoRepository.getTurnosPorVetDia(Number(idVeterinario), diaSemanaCita);
+        const turnoValido = turnosVetDia.some(t => {
+            if (Number(t.idSede) !== Number(idSede)) return false;
+            const hInicio = horaAMinutos(t.horaInicio);
+            const hTermino = horaAMinutos(t.horaTermino);
+            if (hInicio === null || hTermino === null) return false;
+            return horaCitaMin >= hInicio && horaCitaMin < hTermino;
+        });
+
+        if (!turnoValido) {
+            return res.status(409).json({
+                error: 'No se puede agendar la cita: no existe un turno para este veterinario en esta sede y horario',
+            });
         }
 
         const idCita = await citaMedicaRepository.crearCita(fecha, idVeterinario, idMascota, idSede, estado, modalidad, direccionDomicilio, duracionMin);

@@ -1,16 +1,36 @@
 const pool = require('../config/db');
 
-const columnas = `idTurno AS "idTurno", idVeterinario AS "idVeterinario", idSede AS "idSede", 
-    diaSemana AS "diaSemana", horaInicio AS "horaInicio", horaTermino AS "horaTermino"`;
+const columnas = `t.idTurno AS "idTurno", t.idVeterinario AS "idVeterinario", t.idSede AS "idSede", 
+    t.diaSemana AS "diaSemana", t.horaInicio AS "horaInicio", t.horaTermino AS "horaTermino",
+    e.nombreEmp AS "nombreVeterinario", e.apellidoEmp AS "apellidoVeterinario"`;
 
-async function getTurnos(idVeterinario = null, idSede = null, diaSemana = null){
-    const {rows} = await pool.query(
-        `select ${columnas}
+async function getTurnos(idVeterinario = null, idSede = null, diaSemana = null, limit = null, offset = null){
+    let query = `
+        select ${columnas}
         from Turno t
+        JOIN Empleado e ON t.idVeterinario = e.idEmpleado
         where ($1::int is null or t.idVeterinario = $1)
           and ($2::int is null or t.idSede = $2)
           and ($3::int is null or t.diaSemana = $3)
-         order by t.diaSemana, t.horaInicio asc`,
+       order by t.diaSemana, t.horaInicio asc`;
+    const params = [idVeterinario, idSede, diaSemana];
+
+    if (limit !== null && offset !== null) {
+        query += ` limit $${params.length + 1} offset $${params.length + 2}`;
+        params.push(limit, offset);
+    }
+
+    const {rows} = await pool.query(query, params);
+    return rows;
+}
+
+async function countTurnos(idVeterinario = null, idSede = null, diaSemana = null){
+    const {rows} = await pool.query(
+        `select count(*)::int as total
+        from Turno t
+        where ($1::int is null or t.idVeterinario = $1)
+          and ($2::int is null or t.idSede = $2)
+          and ($3::int is null or t.diaSemana = $3)`,
         [idVeterinario, idSede, diaSemana]
     );
     return rows;
@@ -19,8 +39,9 @@ async function getTurnos(idVeterinario = null, idSede = null, diaSemana = null){
 async function getTurnoPorId(idTurno){
     const {rows} = await pool.query(
         `select ${columnas} 
-        from Turno
-        where idTurno = $1`,
+        from Turno t
+        JOIN Empleado e ON t.idVeterinario = e.idEmpleado
+        where t.idTurno = $1`,
         [idTurno]
     );
     return rows[0] || null;
@@ -75,6 +96,31 @@ async function crearTurno(idVeterinario, idSede, diaSemana, horaInicio, horaTerm
     return rows[0]?.idTurno;
 }
 
+async function existeTurnoSolapado(idVeterinario, diaSemana, horaInicio, horaTermino, idTurnoExcluir = null){
+    const { rows } = await pool.query(
+        `SELECT 1
+         FROM Turno
+         WHERE idVeterinario = $1
+           AND diaSemana = $2
+           AND horaInicio < $4
+           AND horaTermino > $3
+           AND ($5::int IS NULL OR idTurno <> $5)`,
+        [idVeterinario, diaSemana, horaInicio, horaTermino, idTurnoExcluir]
+    );
+    return rows.length > 0;
+}
+
+async function getTurnosPorVetDia(idVeterinario, diaSemana){
+    const { rows } = await pool.query(
+        `SELECT idTurno, idSede, horaInicio, horaTermino
+         FROM Turno
+         WHERE idVeterinario = $1 AND diaSemana = $2
+         ORDER BY horaInicio`,
+        [idVeterinario, diaSemana]
+    );
+    return rows;
+}
+
 async function actualizarTurno(idTurno, idVeterinario, idSede, diaSemana, horaInicio, horaTermino) {
     const { rowCount } = await pool.query(
         `update Turno
@@ -102,4 +148,27 @@ async function eliminarTurno(idTurno){
     );
     return rowCount >0;
 }
-module.exports = {getTurnos, getTurnoPorId, getBloquesLibres, crearTurno, actualizarTurno, eliminarTurno};
+
+async function existeCitaAsociada(idTurno){
+    const turnoRes = await pool.query(
+        `SELECT idVeterinario, idSede, diaSemana, horaInicio, horaTermino FROM Turno WHERE idTurno = $1`,
+        [idTurno]
+    );
+    if (turnoRes.rows.length === 0) return false;
+
+    const t = turnoRes.rows[0];
+    const { rows } = await pool.query(
+        `SELECT 1
+         FROM CitaMedica c
+         WHERE c.idVeterinario = $1
+           AND c.idSede = $2
+           AND EXTRACT(ISODOW FROM c.fecha) = $3
+           AND EXTRACT(HOUR FROM c.fecha) >= EXTRACT(HOUR FROM $4::time)
+           AND EXTRACT(HOUR FROM c.fecha) < EXTRACT(HOUR FROM $5::time)
+         LIMIT 1`,
+        [t.idVeterinario, t.idSede, t.diaSemana, t.horaInicio, t.horaTermino]
+    );
+    return rows.length > 0;
+}
+
+module.exports = {getTurnos, countTurnos, getTurnoPorId, getBloquesLibres, crearTurno, existeTurnoSolapado, getTurnosPorVetDia, existeCitaAsociada, actualizarTurno, eliminarTurno};

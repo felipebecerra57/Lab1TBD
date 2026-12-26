@@ -22,6 +22,12 @@ const routes = [
         meta: { requiresAuth: true, rol: 'ADMIN' }
     },
     {
+        path: '/admin/turnos',
+        name: 'AdminTurnos',
+        component: () => import('../views/AdminTurnosView.vue'),
+        meta: { requiresAuth: true, rol: 'ADMIN' }
+    },
+    {
         path: '/admin/estadisticas',
         name: 'AdminEstadisticas',
         component: () => import('../views/AdminEstadisticasView.vue'),
