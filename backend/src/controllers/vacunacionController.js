@@ -6,6 +6,7 @@ const sedeRepo = require('../repositories/sede.repository');
 const veterinarioRepo = require('../repositories/usuario.repository.js');
 const filtroTutor = require('../util/filtroTutor');
 const { idValido } = require('../util/validar');
+const { esCompatible } = require('../util/compatibilidadVacuna');
 
 
 const modalidades = ['SEDE','DOMICILIO'];
@@ -38,6 +39,13 @@ async function aplicarPlan(req,res){
         const vacuna = await vacunaRepo.getVacuna(idVacuna);
         if(!vacuna) return res.status(404).json({ error: 'Vacuna no encontrada'});
 
+        if (!esCompatible(vacuna.nombreV, mascota.especie))
+            return res.status(400).json({ error: `La vacuna "${vacuna.nombreV}" no está indicada para la especie ${mascota.especie}` });
+
+        const yaAplicadas = await repo.listarPorMascota(idMascota, idVacuna);
+        if (yaAplicadas.length)
+            return res.status(409).json({ error: 'La mascota ya tiene iniciado el plan de esta vacuna' });
+
         if (vacuna.totalDosis > 1 && !vacuna.intervaloDias)
             return res.status(404).json({ error: 'La vacuna requiere refuerzos pero no tiene intervaloDias configurado' });
 
@@ -59,6 +67,26 @@ async function aplicarPlan(req,res){
         console.error(e);
         if (e.code === '23505') return res.status(409).json({ error: 'La mascota ya tiene iniciado el plan de esta vacuna' });
         if (e.code === 'P0001') return res.status(400).json({ error: e.message }); // RAISE EXCEPTION del procedimiento
+        res.status(500).json({ error: 'Error interno' });
+    }
+}
+
+// Vacunas compatibles con la especie de la mascota y que aún no tienen plan iniciado
+async function getVacunasDisponibles(req, res) {
+    try {
+        if (!idValido(req.params.id)) return res.status(400).json({ error: 'ID no válido' });
+        const mascota = await mascotaRepo.getMascota(req.params.id, null);
+        if (!mascota) return res.status(404).json({ error: 'Mascota no encontrada' });
+
+        const [vacunas, aplicadas] = await Promise.all([
+            vacunaRepo.getVacunas(),
+            repo.listarPorMascota(req.params.id, null)
+        ]);
+        const iniciadas = new Set(aplicadas.map(v => v.idVacuna));
+
+        res.json(vacunas.filter(v => esCompatible(v.nombreV, mascota.especie) && !iniciadas.has(v.idVacuna)));
+    } catch (e) {
+        console.error(e);
         res.status(500).json({ error: 'Error interno' });
     }
 }
@@ -91,7 +119,7 @@ async function listarPendientes(req, res) {
     }
 }
 
-module.exports = { aplicarPlan, getPorMascota, listarPendientes};
+module.exports = { aplicarPlan, getVacunasDisponibles, getPorMascota, listarPendientes};
 
 
 

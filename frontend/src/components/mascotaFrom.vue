@@ -1,16 +1,28 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
-import { getEspecies, crearMascota } from '../services/mascotasService';
+import { ref, reactive, computed, onMounted } from 'vue';
+import { getEspecies, crearMascota, actualizarMascota } from '../services/mascotasService';
+
+const props = defineProps({
+  mascota: { type: Object, default: null }
+});
 
 // Eventos que este componente le puede avisar a su padre
-const emit = defineEmits(['creada', 'cancelar']);
+const emit = defineEmits(['guardada', 'cancelar']);
 
 const especies = ref([]);
 const enviando = ref(false);
 const error = ref('');
 const anioActual = new Date().getFullYear();
 
-const form = reactive({ nombre: '', idEspecie: '', anioNacimiento: '', peso: '' });
+const esEdicion = computed(() => !!props.mascota);
+const idMascota = computed(() => props.mascota?.idMascota ?? props.mascota?.idmascota);
+
+const form = reactive({
+  nombre: props.mascota?.nombre ?? '',
+  idEspecie: props.mascota?.idEspecie ?? '',
+  anioNacimiento: props.mascota?.anioNacimiento ?? '',
+  peso: props.mascota?.peso != null ? Number(props.mascota.peso) : ''
+});
 
 onMounted(async () => {
   try {
@@ -24,16 +36,24 @@ async function guardar() {
   error.value = '';
   enviando.value = true;
   try {
-    await crearMascota({
+    const datos = {
       nombre: form.nombre.trim(),
       idEspecie: form.idEspecie,
       // un campo vacío se envía como null (es opcional)
       anioNacimiento: form.anioNacimiento || null,
       peso: form.peso || null
-    });
-    emit('creada');
+    };
+
+    if (esEdicion.value) {
+      await actualizarMascota(idMascota.value, datos);
+    } else {
+      await crearMascota(datos);
+    }
+    emit('guardada');
   } catch (e) {
-    error.value = e.response?.data?.error ?? 'No se pudo registrar la mascota';
+    error.value = e.response?.data?.error ?? (esEdicion.value
+      ? 'No se pudo actualizar la mascota'
+      : 'No se pudo registrar la mascota');
   } finally {
     enviando.value = false;
   }
@@ -42,7 +62,7 @@ async function guardar() {
 
 <template>
   <form class="form" @submit.prevent="guardar">
-    <h2>Registrar mascota</h2>
+    <h2>{{ esEdicion ? 'Editar mascota' : 'Registrar mascota' }}</h2>
 
     <label>
       Nombre *
@@ -73,7 +93,7 @@ async function guardar() {
 
     <div class="acciones">
       <button type="submit" :disabled="enviando">
-        {{ enviando ? 'Guardando...' : 'Guardar' }}
+        {{ enviando ? 'Guardando...' : (esEdicion ? 'Guardar cambios' : 'Guardar') }}
       </button>
       <button type="button" @click="emit('cancelar')">Cancelar</button>
     </div>

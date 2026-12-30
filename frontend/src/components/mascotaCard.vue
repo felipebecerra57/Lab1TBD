@@ -6,6 +6,8 @@ const props = defineProps({
   mascota: { type: Object, required: true }, citas: { type: Array, default: () => []}
 });
 
+const emit = defineEmits(['editar', 'eliminar']);
+
 const router = useRouter();
 const verFicha = ref(false);
 
@@ -91,6 +93,14 @@ function agendarParaEstaMascota() {
       <button type="button" class="btn-agendar" @click="agendarParaEstaMascota">
         📅 Agendar cita
       </button>
+
+      <button type="button" class="btn-editar" @click="emit('editar', mascota)">
+        ✏️ Editar mascota
+      </button>
+
+      <button type="button" class="btn-eliminar" @click="emit('eliminar', mascota)">
+        🗑️ Eliminar mascota
+      </button>
     </div>
 
     <div v-if="verFicha" class="ficha">
@@ -130,6 +140,34 @@ button { cursor: pointer; padding: 6px 12px; }
 }
 .btn-agendar:hover {
   background-color: #225638;
+}
+.btn-editar {
+  margin-top: 8px;
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #ccc;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  width: 100%;
+  font-weight: 500;
+}
+.btn-editar:hover {
+  background-color: #e2e8f0;
+}
+.btn-eliminar {
+  margin-top: 8px;
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  width: 100%;
+  font-weight: 500;
+}
+.btn-eliminar:hover {
+  background-color: #fee2e2;
 }
 .alerta-proxima-cita {
   background-color: #f0fdf4;

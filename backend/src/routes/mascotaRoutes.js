@@ -10,8 +10,9 @@ router.get('/vacunas-pendientes', vac.listarPendientes);
 router.post('/', verificarRol(['TUTOR', 'ADMIN']), controller.crear);
 router.get('/:id', controller.getMascota);
 router.put('/:id', verificarRol(['TUTOR', 'ADMIN']), controller.actualizar);
-router.delete('/:id', verificarRol(['ADMIN']), controller.eliminar);
+router.delete('/:id', verificarRol(['TUTOR', 'ADMIN']), controller.eliminar);
 router.get('/:id/vacunaciones', vac.getPorMascota);
+router.get('/:id/vacunas-disponibles', verificarRol(['VET', 'ADMIN']), vac.getVacunasDisponibles);
 router.post('/:id/plan-vacunacion', verificarRol(['VET', 'ADMIN']), vac.aplicarPlan);
 
 module.exports = router;

@@ -4,7 +4,7 @@ import api from '../services/api';
 import VacunasPendientes from '../components/vacunasPendientes.vue';
 
 import { useRouter } from 'vue-router';
-import { getMisMascotas, getMisFichas, getVacunasPendientes } from '../services/mascotasService';
+import { getMisMascotas, getMisFichas, getVacunasPendientes, eliminarMascota } from '../services/mascotasService';
 import MascotaCard from '../components/mascotaCard.vue';
 import MascotaForm from '../components/mascotaFrom.vue';
 
@@ -17,6 +17,7 @@ const citas = ref([]);
 const cargando = ref(true);
 const error = ref('');
 const mostrarForm = ref(false);
+const mascotaEditando = ref(null);
 const pendientes = ref([]);
 
 
@@ -120,10 +121,37 @@ function proximaCitaDeMascota(idMascota) {
 
 onMounted(cargar);
 
-// se ejecuta cuando el formulario avisa "creada": cierra el form y recarga la lista
-async function alCrear() {
+// se ejecuta cuando el formulario avisa "guardada" (crear o editar): cierra el form y recarga la lista
+async function alGuardar() {
   mostrarForm.value = false;
+  mascotaEditando.value = null;
   await cargar();
+}
+
+function abrirEdicion(mascota) {
+  mostrarForm.value = false;
+  mascotaEditando.value = mascota;
+}
+
+function cerrarForm() {
+  mostrarForm.value = false;
+  mascotaEditando.value = null;
+}
+
+async function alEliminar(mascota) {
+  const id = mascota.idMascota ?? mascota.idmascota;
+  if (!confirm(`¿Estás seguro de eliminar a ${mascota.nombre}? Esta acción no se puede deshacer.`)) return;
+  try {
+    await eliminarMascota(id);
+    if ((mascotaEditando.value?.idMascota ?? mascotaEditando.value?.idmascota) === id) {
+      mascotaEditando.value = null;
+    }
+    await cargar();
+  } catch (err) {
+    const msg = err.response?.data?.error || 'No se pudo eliminar la mascota.';
+    error.value = msg;
+    alert(msg);
+  }
 }
 
 // Cancelar una cita propia (estado CANCELADA)
@@ -175,7 +203,7 @@ function cerrarSesion() {
         <button class="btn-agenda" @click="router.push('/agenda')">
           📅 Ver disponibilidad / Agenda
         </button>
-        <button v-if="!mostrarForm" @click="mostrarForm = true">
+        <button v-if="!mostrarForm && !mascotaEditando" @click="mostrarForm = true">
           + Registrar mascota
         </button>
         <button class="btn-salir" @click="cerrarSesion">
@@ -184,7 +212,13 @@ function cerrarSesion() {
       </div>
     </div>
 
-    <MascotaForm v-if="mostrarForm" @creada="alCrear" @cancelar="mostrarForm = false" />
+    <MascotaForm
+        v-if="mostrarForm || mascotaEditando"
+        :key="mascotaEditando ? (mascotaEditando.idMascota ?? mascotaEditando.idmascota) : 'nueva'"
+        :mascota="mascotaEditando"
+        @guardada="alGuardar"
+        @cancelar="cerrarForm"
+    />
 
     <VacunasPendientes :pendientes="pendientes" />
 
@@ -225,6 +259,8 @@ function cerrarSesion() {
           :key="m.idMascota"
           :mascota="m"
           :citas="citas"
+          @editar="abrirEdicion"
+          @eliminar="alEliminar"
       />
     </div>
   </section>

@@ -1,12 +1,16 @@
 const pool = require('../config/db');
 
 const columnas = `m.idMascota AS "idMascota", m.nombre, m.idTutor AS "idTutor",
-  m.idEspecie AS "idEspecie", e.tipo AS "especie", m.anioNacimiento AS "anioNacimiento", m.peso`;
+  u.email AS "emailTutor", m.idEspecie AS "idEspecie", e.tipo AS "especie",
+  m.anioNacimiento AS "anioNacimiento", m.peso`;
+const joins = `join Especie e on e.idEspecie = m.idEspecie
+  join Tutor t on t.idTutor = m.idTutor
+  join Usuario u on u.idUsuario = t.idTutor`;
 
 async function getMascotasPorTutor(idTutor){
     const {rows} = await pool.query(
         `select ${columnas} 
-        from Mascota m join Especie e on e.idEspecie = m.idEspecie
+        from Mascota m ${joins}
         where ($1::int is null or m.idTutor = $1)
         order by m.idMascota`,
         [idTutor]
@@ -16,7 +20,7 @@ async function getMascotasPorTutor(idTutor){
 async function getMascota(idMascota, idTutor){
     const {rows} = await pool.query(
         `select ${columnas} 
-        from Mascota m join Especie e on e.idEspecie = m.idEspecie
+        from Mascota m ${joins}
         where m.idMascota = $1 and ($2::int is null or $2 = m.idTutor)`,
         [idMascota, idTutor]
     );
@@ -47,15 +51,16 @@ async function actualizarMascota(id, { nombre, idEspecie, anioNacimiento, peso }
     const {rowCount} = await pool.query(
         `update Mascota
         set nombre = $1, idEspecie = $2, anioNacimiento = $3, peso = $4
-        where idMascota = $5 and ($6:: int is null or $6 = idTutor)`,
+        where idMascota = $5 and ($6::int is null or $6 = idTutor)`,
         [nombre, idEspecie, anioNacimiento ?? null, peso ?? null, id, idTutor]
     );
     return rowCount > 0;
 }
-async function eliminarMascota(id){
+async function eliminarMascota(id, idTutor){
     const {rowCount} = await pool.query(
-        `delete from Mascota where idMascota = $1`,
-        [id]
+        `delete from Mascota
+        where idMascota = $1 and ($2::int is null or idTutor = $2)`,
+        [id, idTutor]
     );
     return rowCount >0;
 }

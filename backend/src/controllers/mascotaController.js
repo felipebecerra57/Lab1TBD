@@ -41,9 +41,10 @@ async function actualizar(req, res){
         const { nombre, idEspecie} = req.body;
         if (!nombre || !idEspecie) return res.status(400).json({error: 'Nombre e idEspecie son OBLIGATORIOS!'})
 
-        const ok = await repo.actualizarMascota(req.params.id, req.body, filtroTutor(req));
+        const filtro = filtroTutor(req);
+        const ok = await repo.actualizarMascota(req.params.id, req.body, filtro);
         if(!ok) return res.status(400).json({ error: 'Mascota no encontrada!'});
-        res.json(await repo.getMascota(req.params.id, null));
+        res.json(await repo.getMascota(req.params.id, filtro));
     } catch (e){
         console.error(e);
         if(e.code === '23503') return res.status(400).json({ error: 'El Tutor o la especie no existe'});
@@ -52,7 +53,7 @@ async function actualizar(req, res){
 }
 async function eliminar(req, res) {
     try {
-        const ok = await repo.eliminarMascota(req.params.id);
+        const ok = await repo.eliminarMascota(req.params.id, filtroTutor(req));
         if (!ok) return res.status(404).json({ error: 'Mascota no encontrada' });
         res.status(204).send();
     } catch (e) {
