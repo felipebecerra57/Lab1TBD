@@ -61,6 +61,9 @@
       </div>
 
       <div v-else class="grid-bloques">
+        <p v-if="!puedeReservar" class="mensaje ayuda">
+          Solo un tutor puede reservar una cita desde esta pantalla.
+        </p>
         <div
             v-for="(bloque, index) in bloques"
             :key="index"
@@ -75,6 +78,7 @@
           </div>
 
           <button
+              v-if="puedeReservar"
               type="button"
               class="btn-reservar"
               :disabled="agendando"
@@ -89,7 +93,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getVeterinarios, getBloquesLibres } from '../services/agendaService';
 import { jwtDecode } from 'jwt-decode';
@@ -104,12 +108,33 @@ const cargando = ref(false);
 const consultado = ref(false);
 const error = ref('');
 
-const fechaMinima = new Date().toISOString().split('T')[0];
+const hoy = new Date();
+const fechaMinima = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
 
 const route = useRoute();
 const router = useRouter();
 
 const agendando = ref(false);
+
+function obtenerRolUsuario() {
+  const token = localStorage.getItem('token');
+  if (!token) return '';
+  try {
+    return jwtDecode(token).rol || '';
+  } catch {
+    return '';
+  }
+}
+
+const rolUsuario = ref(obtenerRolUsuario());
+const puedeReservar = computed(() => rolUsuario.value === 'TUTOR');
+
+// Al cambiar veterinario o fecha se ocultan los bloques de la consulta anterior
+watch([idVeterinario, fecha], () => {
+  bloques.value = [];
+  consultado.value = false;
+  error.value = '';
+});
 
 function volver() {
   const token = localStorage.getItem('token');

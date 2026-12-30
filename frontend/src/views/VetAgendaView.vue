@@ -66,9 +66,9 @@
                       type="button"
                       class="btn-atender"
                       @click="iniciarAtencionDesdeCita(c)"
-                      :disabled="c.estado === 'Atendida' || c.estado === 'Completada'"
+                      :disabled="!citaAtendible(c)"
                   >
-                    {{ c.estado === 'Atendida' || c.estado === 'Completada' ? 'Atendida' : 'Atender' }}
+                    {{ textoBotonCita(c) }}
                   </button>
                 </div>
               </div>
@@ -81,7 +81,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import api from '../services/api';
 import { useRouter } from 'vue-router';
 import { jwtDecode } from 'jwt-decode';
@@ -99,6 +99,21 @@ function formatoFechaLocal(date) {
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+function normalizarEstadoCita(cita) {
+  return String(cita?.estado || '').toUpperCase();
+}
+
+function citaAtendible(cita) {
+  return normalizarEstadoCita(cita) === 'PROGRAMADA';
+}
+
+function textoBotonCita(cita) {
+  const estado = normalizarEstadoCita(cita);
+  if (estado === 'REALIZADA') return 'Realizada';
+  if (estado === 'CANCELADA') return 'Cancelada';
+  return 'Atender';
+}
+
 function iniciarAtencionDesdeCita(cita) {
   const idCita = cita.idCita ?? cita.idcita;
   router.push({
@@ -130,6 +145,7 @@ const diasSemanaCalendario = computed(() => {
 
     const citasDelDia = citasSemana.value.filter(c => {
       if (!c.fecha) return false;
+      if (normalizarEstadoCita(c) === 'CANCELADA') return false;
       const f = c.fecha.includes('T') ? c.fecha.split('T')[0] : c.fecha.slice(0, 10);
       return f === fechaStr;
     });
@@ -174,7 +190,7 @@ async function cargarTurnos() {
   cargandoTurnos.value = true;
   try {
     const idVet = obtenerIdVeterinarioToken();
-    const params = { _t: Date.now() };
+    const params = { _t: Date.now(), limit: 100 };
     if (idVet && !isNaN(Number(idVet))) {
       params.idVeterinario = Number(idVet);
     }
@@ -196,7 +212,7 @@ async function cargarCitasSemana() {
   const idVet = obtenerIdVeterinarioToken();
 
   try {
-    const params = { desde: dias[0].fechaStr, hasta: dias[6].fechaStr };
+    const params = { desde: dias[0].fechaStr, hasta: dias[6].fechaStr, limit: 100 };
     if (idVet && !isNaN(Number(idVet))) {
       params.idVeterinario = Number(idVet);
     }
@@ -220,6 +236,11 @@ function irAHoy() {
 onMounted(async () => {
   await cargarTurnos();
   await cargarCitasSemana();
+  window.addEventListener('focus', cargarCitasSemana);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('focus', cargarCitasSemana);
 });
 </script>
 

@@ -38,8 +38,7 @@ async function cargarCitasTutor(listaMascotas) {
     const promesas = listaMascotas.map(async (m) => {
       const id = m.idMascota ?? m.idmascota;
       try {
-        // Verifica si tu ruta base en api.js ya incluye '/citas' o si es '/citas/mascota/${id}'
-        const { data } = await api.get(`/citas/mascota/${id}`);
+        const { data } = await api.get(`/citas/mascota/${id}`, { params: { limit: 100 } });
         console.log(`Citas recibidas para mascota ${id}:`, data);
         return Array.isArray(data) ? data : (data.citas || data.data || []);
       } catch (err) {

@@ -112,7 +112,10 @@ async function existeTurnoSolapado(idVeterinario, diaSemana, horaInicio, horaTer
 
 async function getTurnosPorVetDia(idVeterinario, diaSemana){
     const { rows } = await pool.query(
-        `SELECT idTurno, idSede, horaInicio, horaTermino
+        `SELECT idTurno AS "idTurno",
+                idSede AS "idSede",
+                horaInicio AS "horaInicio",
+                horaTermino AS "horaTermino"
          FROM Turno
          WHERE idVeterinario = $1 AND diaSemana = $2
          ORDER BY horaInicio`,

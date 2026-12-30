@@ -225,14 +225,11 @@ async function cargarDatosCitaDesdeQuery() {
   if (!idCitaQuery) return;
 
   try {
-    // 1. Buscamos en el endpoint general de citas que sí existe
-    const { data } = await api.get('/citas');
-    const listaCitas = Array.isArray(data) ? data : (data.citas || data.data || []);
+    // Consultamos directamente la cita por su ID
+    const { data } = await api.get(`/citas/${idCitaQuery}`);
+    const cita = data?.cita ?? data;
 
-    // 2. Encontramos la cita por su ID (soportando idCita o idcita)
-    const cita = listaCitas.find(c => Number(c.idCita ?? c.idcita) === Number(idCitaQuery));
-
-    if (cita) {
+    if (cita && (cita.idCita ?? cita.idcita)) {
       const idMascota = cita.idMascota ?? cita.idmascota;
       const idSede = cita.idSede ?? cita.idsede;
       const motivo = cita.motivo ?? cita.motivoConsulta ?? cita.motivoconsulta ?? '';
