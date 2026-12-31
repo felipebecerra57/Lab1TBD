@@ -2,6 +2,10 @@ const router = require('express').Router();
 const controller = require('../controllers/sede.controller');
 const { verificarToken, verificarRol } = require('../middlewares/authMiddleware');
 
+// Rutas espaciales / GeoJSON (siempre ANTES de '/:id')
+router.get('/geojson', verificarToken, controller.getSedesGeoJSON);
+router.get('/cercanas', verificarToken, verificarRol(['TUTOR', 'VET', 'ADMIN']), controller.getSedesCercanas);
+
 // Ver las sedes requiere estar logueado (cualquier rol)
 router.get('/', verificarToken, controller.getSedes);
 router.get('/:id', verificarToken, controller.getSedeById);

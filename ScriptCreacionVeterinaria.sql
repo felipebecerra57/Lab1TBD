@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 -- Creación de tablas
 create table if not exists Usuario(
     idUsuario serial primary key,
@@ -24,8 +26,12 @@ create table if not exists Sede(
     calle varchar(50),
     numero smallint,
     comuna varchar(50),
-    telefono varchar(20)
+    telefono varchar(20),
+    ubicacion geometry(Point, 4326)
 );
+
+-- Migración para bases existentes creadas antes de incorporar PostGIS
+ALTER TABLE Sede ADD COLUMN IF NOT EXISTS ubicacion geometry(Point, 4326);
 
 create table if not exists Empleado(
     idEmpleado int primary key,
@@ -573,6 +579,10 @@ CREATE INDEX IF NOT EXISTS idx_vacunacion_fechaproximadosis
 CREATE INDEX IF NOT EXISTS idx_citamedica_vet_fecha_estado 
     ON CitaMedica(idVeterinario, fecha, estado);
 
+-- 5. Índice espacial GIST para búsquedas de proximidad y contención en sedes
+CREATE INDEX IF NOT EXISTS idx_sede_ubicacion_gist
+    ON Sede USING GIST (ubicacion);
+
 
 
 
@@ -614,9 +624,11 @@ INSERT INTO Usuario (idUsuario, email, passwordHash) VALUES
 -- ---------------------------------------------------------------------
 -- Sedes (idAdmin se asigna al final por la relación circular)
 -- ---------------------------------------------------------------------
-INSERT INTO Sede (idSede, nombre, calle, numero, comuna, telefono) VALUES
-    (1, 'Sede Providencia', 'Av. Providencia', 1550, 'Providencia', '+56222334455'),
-    (2, 'Sede Maipú',       'Av. Pajaritos',   3020, 'Maipú',       '+56226677889');
+INSERT INTO Sede (idSede, nombre, calle, numero, comuna, telefono, ubicacion) VALUES
+    (1, 'Sede Providencia', 'Av. Providencia', 1550, 'Providencia', '+56222334455',
+     ST_SetSRID(ST_MakePoint(-70.6168, -33.4274), 4326)),
+    (2, 'Sede Maipú',       'Av. Pajaritos',   3020, 'Maipú',       '+56226677889',
+     ST_SetSRID(ST_MakePoint(-70.7520, -33.4920), 4326));
 
 -- ---------------------------------------------------------------------
 -- Empleados, administradores y veterinarios
