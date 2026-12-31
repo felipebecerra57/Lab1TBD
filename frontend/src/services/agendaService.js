@@ -12,10 +12,12 @@ export const getVeterinarios = () => {
  * @param {number|string} idVeterinario
  * @param {string} fecha Formato YYYY-MM-DD
  */
-export const getBloquesLibres = (idVeterinario, fecha) => {
-    return api.get('/turnos/libres', {
-        params: { idVeterinario, fecha }
-    }).then(r => r.data);
+export const getBloquesLibres = (idVeterinario, fecha, idSede = undefined) => {
+    const params = { idVeterinario, fecha };
+    if (idSede !== undefined && idSede !== null && idSede !== '') {
+        params.idSede = idSede;
+    }
+    return api.get('/turnos/libres', { params }).then(r => r.data);
 };
 
 /**

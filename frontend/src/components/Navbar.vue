@@ -10,6 +10,7 @@
         <li><router-link to="/admin/sedes">Sedes</router-link></li>
         <li><router-link to="/admin/turnos">Turnos</router-link></li>
         <li><router-link to="/admin/inventario">Inventario</router-link></li>
+        <li><router-link to="/admin/principios-activos">Principios Activos</router-link></li>
         <li><router-link to="/admin/estadisticas">Estadísticas</router-link></li>
         <li><router-link to="/agenda">Agenda</router-link></li>
       </template>
