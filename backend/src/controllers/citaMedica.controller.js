@@ -99,6 +99,9 @@ async function hayTurnoParaCita(idVeterinario, idSede, diaSemana, horaMin, durac
 }
 
 function manejarErrorCita(error, res, mensaje) {
+    if (error.code === 'P0001') {
+        return res.status(400).json({ error: error.message });
+    }
     if (error.code === '23503') {
         return res.status(400).json({ error: 'El veterinario, la mascota o la sede indicada no existen' });
     }
