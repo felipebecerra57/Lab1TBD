@@ -1,7 +1,7 @@
 <template>
   <div id="app">
     <!-- Solo mostramos el Navbar si NO estamos en la ruta de login -->
-    <Navbar v-if="route.name !== 'Login'" />
+    <Navbar v-if="!['Login', 'Registro'].includes(route.name)" />
     
     <main class="main-content">
       <router-view />

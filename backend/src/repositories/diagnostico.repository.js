@@ -62,4 +62,27 @@ async function eliminarDiagnostico(id) {
     return rowCount > 0;
 }
 
-module.exports = { getDiagnosticos, getDiagnostico, crearDiagnostico, actualizarDiagnostico, eliminarDiagnostico };
+//historial de cambios
+async function getAuditoria(limit, offset) {
+    const { rows } = await pool.query(
+        `select a.idAuditoria as "idAuditoria", a.idDiagnostico as "idDiagnostico",
+                d.idAtencion as "idAtencion", m.nombre as "mascota",
+                a.nombreAnterior as "nombreAnterior", a.nombreNuevo as "nombreNuevo",
+                a.detalleAnterior as "detalleAnterior", a.detalleNuevo as "detalleNuevo",
+                u.email as "usuario",
+                to_char(a.fechaModificacion, 'DD-MM-YYYY HH24:MI') as "fecha"
+         from AuditoriaDiagnostico a
+         join Diagnostico d on d.idDiagnostico = a.idDiagnostico
+         join AtencionClinica ac on ac.idAtencion = d.idAtencion
+         join FichaClinica f on f.idFicha = ac.idFicha
+         join Mascota m on m.idMascota = f.idMascota
+         left join Usuario u on u.idUsuario = a.idUsuario
+         order by a.fechaModificacion desc, a.idAuditoria desc
+         limit $1 offset $2`,
+        [limit, offset]
+    );
+    const total = await pool.query('select count(*)::int as total from AuditoriaDiagnostico');
+    return { registros: rows, total: total.rows[0].total };
+}
+
+module.exports = { getAuditoria, getDiagnosticos, getDiagnostico, crearDiagnostico, actualizarDiagnostico, eliminarDiagnostico };

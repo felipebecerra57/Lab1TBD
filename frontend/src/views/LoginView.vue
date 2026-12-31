@@ -30,6 +30,11 @@
         <button type="submit" class="btn-login">Iniciar Sesión</button>
       </form>
       
+      <p class="enlace-registro">
+        ¿No tienes cuenta? <router-link to="/registro">Regístrate como tutor</router-link>
+      </p>
+
+      <p v-if="$route.query.registrado" class="exito-message">Cuenta creada. Ya puedes iniciar sesión.</p>
       <p v-if="errorMensaje" class="error-message">{{ errorMensaje }}</p>
     </div>
   </div>
@@ -156,6 +161,16 @@ const manejarLogin = async () => {
   outline: none;
   border-color: #42b983;
   box-shadow: 0 0 0 3px rgba(66, 185, 131, 0.15);
+}
+
+.enlace-registro, .exito-message {
+  text-align: center;
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
+}
+
+.exito-message {
+  color: #1e7a50;
 }
 
 /* Botón principal (mismo verde que el Navbar) */

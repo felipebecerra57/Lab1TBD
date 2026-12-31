@@ -5,7 +5,21 @@ require('dotenv').config();
 
 // Registro básico para un Tutor
 const registerTutor = async (req, res) => {
-    const { email, password, rut, telefono, nombre, apellido } = req.body;
+    const { email, password, rut, telefono } = req.body ?? {};
+
+    const texto = v => typeof v === 'string' && v.trim() !== '';
+    if (![email, password, rut, telefono].every(texto)) {
+        return res.status(400).json({ error: 'Correo, contraseña, RUT y teléfono son obligatorios' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 100) {
+        return res.status(400).json({ error: 'El correo no es válido' });
+    }
+    if (password.length < 6) {
+        return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
+    }
+    if (rut.length > 20 || telefono.length > 20) {
+        return res.status(400).json({ error: 'El RUT y el teléfono admiten hasta 20 caracteres' });
+    }
     
     // 1. Obtener un cliente exclusivo del pool para la transacción
     const client = await pool.connect();

@@ -15,6 +15,17 @@ const routes = [
         component: LoginView
     },
     {
+        path: '/registro',
+        name: 'Registro',
+        component: () => import('../views/RegistroView.vue')
+    },
+    {
+        path: '/admin/auditoria',
+        name: 'AdminAuditoria',
+        component: () => import('../views/AdminAuditoriaView.vue'),
+        meta: { requiresAuth: true, rol: 'ADMIN' }
+    },
+    {
         // Ruta de prueba para cuando termine el login
         path: '/admin/sedes',
         name: 'AdminSedes',

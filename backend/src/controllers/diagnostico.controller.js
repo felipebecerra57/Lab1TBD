@@ -9,6 +9,18 @@ async function getDiagnosticos(req, res) {
     }
 }
 
+async function getAuditoria(req, res) {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    try {
+        const { registros, total } = await repo.getAuditoria(limit, (page - 1) * limit);
+        res.json({ registros, total, page, limit, totalPages: Math.ceil(total / limit) });
+    } catch (e) {
+        console.error(e);
+        res.status(500).json({ error: 'Error interno' });
+    }
+}
+
 async function getDiagnosticoById(req, res) {
     try {
         const diagnostico = await repo.getDiagnostico(req.params.id);
@@ -63,4 +75,4 @@ async function eliminarDiagnostico(req, res) {
     }
 }
 
-module.exports = { getDiagnosticos, getDiagnosticoById, crearDiagnostico, actualizarDiagnostico, eliminarDiagnostico };
+module.exports = { getAuditoria, getDiagnosticos, getDiagnosticoById, crearDiagnostico, actualizarDiagnostico, eliminarDiagnostico };
