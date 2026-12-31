@@ -34,6 +34,18 @@ const routes = [
         meta: { requiresAuth: true, rol: 'ADMIN' }
     },
     {
+        path: '/admin/especies',
+        name: 'AdminEspecies',
+        component: () => import('../views/AdminEspeciesView.vue'),
+        meta: { requiresAuth: true, rol: 'ADMIN' }
+    },
+    {
+        path: '/admin/vacunas',
+        name: 'AdminVacunas',
+        component: () => import('../views/AdminVacunasView.vue'),
+        meta: { requiresAuth: true, rol: 'ADMIN' }
+    },
+    {
         path: '/admin/estadisticas',
         name: 'AdminEstadisticas',
         component: () => import('../views/AdminEstadisticasView.vue'),

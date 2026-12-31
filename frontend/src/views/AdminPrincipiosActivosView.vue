@@ -17,7 +17,9 @@
           />
         </div>
         <div class="botones-form">
-          <button type="submit" class="btn-guardar">{{ editandoId ? 'Actualizar' : 'Guardar' }}</button>
+          <button type="submit" class="btn-guardar" :disabled="guardando">
+            {{ guardando ? 'Guardando...' : (editandoId ? 'Actualizar' : 'Guardar') }}
+          </button>
           <button type="button" class="btn-cancelar" v-if="editandoId" @click="cancelarEdicion">Cancelar</button>
         </div>
       </form>
@@ -51,6 +53,8 @@
           <tr>
             <th>ID</th>
             <th>Nombre</th>
+            <th>Medicamentos</th>
+            <th>Alergias</th>
             <th>Acciones</th>
           </tr>
         </thead>
@@ -58,13 +62,15 @@
           <tr v-for="principio in principios" :key="principio.idPrincipioActivo">
             <td>{{ principio.idPrincipioActivo }}</td>
             <td>{{ principio.nombre }}</td>
+            <td class="centrado">{{ principio.medicamentos ?? 0 }}</td>
+            <td class="centrado">{{ principio.alergias ?? 0 }}</td>
             <td>
               <button class="btn-editar" @click="prepararEdicion(principio)">Editar</button>
               <button class="btn-eliminar" @click="eliminarPrincipio(principio)">Eliminar</button>
             </td>
           </tr>
           <tr v-if="principios.length === 0">
-            <td colspan="3" class="vacio">No hay principios activos registrados.</td>
+            <td colspan="5" class="vacio">No hay principios activos registrados.</td>
           </tr>
         </tbody>
       </table>
@@ -101,6 +107,7 @@ import {
 
 const principios = ref([]);
 const cargando = ref(false);
+const guardando = ref(false);
 const editandoId = ref(null);
 const formulario = ref({ nombre: '' });
 const mensaje = ref('');
@@ -175,6 +182,7 @@ const guardarPrincipio = async () => {
     return;
   }
 
+  guardando.value = true;
   try {
     mensaje.value = '';
     if (editandoId.value) {
@@ -188,10 +196,24 @@ const guardarPrincipio = async () => {
     await cargarPrincipios();
   } catch (error) {
     mostrarMensaje(error.response?.data?.error || 'Error al guardar el principio activo', true);
+  } finally {
+    guardando.value = false;
   }
 };
 
 const eliminarPrincipio = async (principio) => {
+  const medicamentos = Number(principio.medicamentos) || 0;
+  const alergias = Number(principio.alergias) || 0;
+  if (medicamentos + alergias > 0) {
+    const usos = [];
+    if (medicamentos > 0) usos.push(`${medicamentos} medicamento${medicamentos === 1 ? '' : 's'}`);
+    if (alergias > 0) usos.push(`${alergias} alergia${alergias === 1 ? '' : 's'}`);
+    mostrarMensaje(
+        `No se puede eliminar "${principio.nombre}": está asociado a ${usos.join(' y ')}`,
+        true
+    );
+    return;
+  }
   if (!confirm(`¿Estás seguro de eliminar el principio activo "${principio.nombre}"?`)) return;
 
   try {
@@ -246,6 +268,7 @@ button:disabled { background-color: #ccc; cursor: not-allowed; }
 .tabla-principios { width: 100%; border-collapse: collapse; margin-top: 10px; }
 .tabla-principios th, .tabla-principios td { border: 1px solid #ddd; padding: 10px; text-align: left; }
 .tabla-principios th { background-color: #f2f2f2; }
+.centrado { text-align: center; }
 .vacio { text-align: center; color: #666; padding: 20px; }
 .ayuda { color: #666; font-size: 13px; }
 .exito { color: green; margin-top: 10px; font-weight: bold; }

@@ -1,12 +1,16 @@
 const pool = require('../config/db');
 
 const COLUMNAS = `idPrincipioActivo AS "idPrincipioActivo", nombre`;
+const COLUMNAS_LISTADO = `pa.idPrincipioActivo AS "idPrincipioActivo",
+    pa.nombre,
+    (SELECT count(*)::int FROM MedCompone mc WHERE mc.idPrincipioActivo = pa.idPrincipioActivo) AS "medicamentos",
+    (SELECT count(*)::int FROM MascotaAlergia ma WHERE ma.idPrincipioActivo = pa.idPrincipioActivo) AS "alergias"`;
 
 async function getPrincipios(nombre = null, limit = null, offset = null) {
-    let query = `SELECT ${COLUMNAS}
-        FROM PrincipioActivo
-        WHERE ($1::text IS NULL OR nombre ILIKE '%' || $1 || '%')
-        ORDER BY nombre`;
+    let query = `SELECT ${COLUMNAS_LISTADO}
+        FROM PrincipioActivo pa
+        WHERE ($1::text IS NULL OR pa.nombre ILIKE '%' || $1 || '%')
+        ORDER BY pa.nombre`;
     const params = [nombre ?? null];
 
     if (limit !== null) {
