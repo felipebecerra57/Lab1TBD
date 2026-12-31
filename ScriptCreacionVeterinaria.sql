@@ -14,6 +14,7 @@ create table if not exists Tutor(
     calle varchar(100),
     numero int,
     comuna varchar(50),
+    ubicacion geometry(Point, 4326),
     constraint fk_IdTutor
         foreign key (idTutor)
         references Usuario(idUsuario)
@@ -27,7 +28,8 @@ create table if not exists Sede(
     numero smallint,
     comuna varchar(50),
     telefono varchar(20),
-    ubicacion geometry(Point, 4326)
+    ubicacion geometry(Point, 4326),
+    area_cobertura geometry(Polygon, 4326)
 );
 
 -- Migración para bases existentes creadas antes de incorporar PostGIS
@@ -582,6 +584,14 @@ CREATE INDEX IF NOT EXISTS idx_citamedica_vet_fecha_estado
 -- 5. Índice espacial GIST para búsquedas de proximidad y contención en sedes
 CREATE INDEX IF NOT EXISTS idx_sede_ubicacion_gist
     ON Sede USING GIST (ubicacion);
+
+-- 6. Índice espacial GIST para zona de cobertura de sedes (POLYGON)
+CREATE INDEX IF NOT EXISTS idx_sede_area_cobertura_gist
+    ON Sede USING GIST (area_cobertura);
+
+-- 7. Índice espacial GIST para ubicación de tutores (POINT)
+CREATE INDEX IF NOT EXISTS idx_tutor_ubicacion_gist
+    ON Tutor USING GIST (ubicacion);
 
 
 
