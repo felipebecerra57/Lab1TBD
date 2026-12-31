@@ -2,16 +2,37 @@ const pool = require('../config/db');
 
 const columnas = `idMedicamento AS "idMedicamento", nombre, tipo`;
 
-async function getMedicamentos(nombre = null, tipo = null){
-    const {rows} = await pool.query(
-        `select ${columnas}
+async function getMedicamentos(nombre = null, tipo = null, limit = null, offset = null){
+    let query = `
+        select ${columnas}
         from Medicamento m
         where ($1::text is null or m.nombre ilike '%' || $1 || '%')
-        and ($2::text is null or m.tipo = $2)
-        order by m.nombre, m.tipo asc`,
+        and ($2::text is null or m.tipo ilike '%' || $2 || '%')
+        order by m.nombre, m.tipo asc`;
+    const params = [nombre ?? null, tipo ?? null];
+
+    if (limit !== null) {
+        query += ` LIMIT $${params.length + 1}`;
+        params.push(limit);
+    }
+    if (offset !== null) {
+        query += ` OFFSET $${params.length + 1}`;
+        params.push(offset);
+    }
+
+    const {rows} = await pool.query(query, params);
+    return rows;
+}
+
+async function countMedicamentos(nombre = null, tipo = null){
+    const {rows} = await pool.query(
+        `select count(*)::int as total
+        from Medicamento m
+        where ($1::text is null or m.nombre ilike '%' || $1 || '%')
+        and ($2::text is null or m.tipo ilike '%' || $2 || '%')`,
         [nombre ?? null, tipo ?? null]
     );
-    return rows;
+    return rows[0] ? rows[0].total : 0;
 }
 
 async function getMedicamentoPorId(idMedicamento){
@@ -38,11 +59,11 @@ async function crearMedicamento(nombre, tipo) {
 async function actualizarMedicamento(idMedicamento, nombre, tipo) {
     const { rowCount } = await pool.query(
         `update Medicamento
-         set nombre = coalesce($1, nombre),
-             tipo = coalesce($2, tipo)
+         set nombre = $1,
+             tipo = $2
          where idMedicamento = $3`,
         [
-            nombre ?? null,
+            nombre,
             tipo ?? null,
             idMedicamento
         ]
@@ -88,5 +109,5 @@ async function quitarPrincipioActivoDeMedicamento(idMedicamento, idPrincipioActi
 );
     return rowCount > 0;
 }
-module.exports = {getMedicamentos, getMedicamentoPorId, crearMedicamento, actualizarMedicamento, eliminarMedicamento,
+module.exports = {getMedicamentos, countMedicamentos, getMedicamentoPorId, crearMedicamento, actualizarMedicamento, eliminarMedicamento,
     getPrincipiosActivosDeMedicamento, agregarPrincipioActivoAMedicamento, quitarPrincipioActivoDeMedicamento};

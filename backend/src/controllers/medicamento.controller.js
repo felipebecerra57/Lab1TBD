@@ -1,13 +1,38 @@
 const medicamentoRepository = require('../repositories/medicamento.repository');
+const { idValido } = require('../util/validar');
+
+const MAX_NOMBRE = 50;
+const MAX_TIPO = 50;
+
+function validarNombreYTipo(nombre, tipo) {
+    if (!nombre) return 'El campo nombre es obligatorio';
+    if (nombre.length > MAX_NOMBRE) return `El nombre no puede superar los ${MAX_NOMBRE} caracteres`;
+    if (tipo && tipo.length > MAX_TIPO) return `El tipo no puede superar los ${MAX_TIPO} caracteres`;
+    return null;
+}
 
 async function getMedicamentos(req, res) {
     try {
         const { nombre, tipo } = req.query;
-        const medicamentos = await medicamentoRepository.getMedicamentos(
-            nombre ? nombre : null,
-            tipo ? tipo : null,
-        );
-        return res.status(200).json(medicamentos);
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+        const offset = (page - 1) * limit;
+
+        const filtroNombre = nombre ? String(nombre).trim() : null;
+        const filtroTipo = tipo ? String(tipo).trim() : null;
+
+        const [medicamentos, total] = await Promise.all([
+            medicamentoRepository.getMedicamentos(filtroNombre, filtroTipo, limit, offset),
+            medicamentoRepository.countMedicamentos(filtroNombre, filtroTipo)
+        ]);
+
+        return res.status(200).json({
+            medicamentos,
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit)
+        });
     } catch (error) {
         console.error('Error al obtener medicamentos:', error);
         return res.status(500).json({ error: 'Error interno del servidor' });
@@ -17,11 +42,10 @@ async function getMedicamentos(req, res) {
 async function getMedicamentoPorId(req, res) {
     try {
         const { idMedicamento } = req.params;
-        const id = Number(idMedicamento);
-
-        if (isNaN(id)) {
-            return res.status(400).json({ error: 'El idMedicamento debe ser un número válido' });
+        if (!idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'El idMedicamento debe ser un entero positivo' });
         }
+        const id = Number(idMedicamento);
 
         const medicamento = await medicamentoRepository.getMedicamentoPorId(id);
         if (!medicamento) {
@@ -38,21 +62,24 @@ async function getMedicamentoPorId(req, res) {
 
 async function crearMedicamento(req, res) {
     try {
-        const {nombre, tipo} = req.body;
+        const nombre = typeof req.body.nombre === 'string' ? req.body.nombre.trim() : '';
+        const tipo = typeof req.body.tipo === 'string' ? req.body.tipo.trim() : '';
 
-        if (!nombre) {
-            return res.status(400).json({
-                error: 'El campo nombre es obligatorio',
-            });
+        const errorValidacion = validarNombreYTipo(nombre, tipo);
+        if (errorValidacion) {
+            return res.status(400).json({ error: errorValidacion });
         }
 
-        const idMedicamento = await medicamentoRepository.crearMedicamento(nombre, tipo);
+        const idMedicamento = await medicamentoRepository.crearMedicamento(nombre, tipo || null);
 
         return res.status(201).json({ mensaje: 'Medicamento creado exitosamente', idMedicamento });
     } catch (error) {
         // 23505 = unique_violation en PostgreSQL
         if (error.code === '23505') {
             return res.status(409).json({ error: 'Ya existe un medicamento con ese nombre' });
+        }
+        if (error.code === '22001') {
+            return res.status(400).json({ error: 'El nombre o el tipo superan el largo permitido' });
         }
         console.error('Error al crear el medicamento:', error);
         return res.status(500).json({ error: 'Error interno del servidor al crear el medicamento' });
@@ -62,17 +89,22 @@ async function crearMedicamento(req, res) {
 async function actualizarMedicamento(req, res) {
     try {
         const { idMedicamento } = req.params;
-        const id = Number(idMedicamento);
-        if (isNaN(id)) {
-            return res.status(400).json({ error: 'El idMedicamento debe ser un número válido' });
+        if (!idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'El idMedicamento debe ser un entero positivo' });
         }
-        const {nombre, tipo} = req.body;
+        const id = Number(idMedicamento);
+        const nombre = typeof req.body.nombre === 'string' ? req.body.nombre.trim() : '';
+        const tipo = typeof req.body.tipo === 'string' ? req.body.tipo.trim() : '';
 
+        const errorValidacion = validarNombreYTipo(nombre, tipo);
+        if (errorValidacion) {
+            return res.status(400).json({ error: errorValidacion });
+        }
 
         const actualizada = await medicamentoRepository.actualizarMedicamento(
             id,
             nombre,
-            tipo
+            tipo || null
         );
 
         if (!actualizada) {
@@ -84,6 +116,9 @@ async function actualizarMedicamento(req, res) {
         if (error.code === '23505') {
             return res.status(409).json({ error: 'Ya existe otro medicamento con ese nombre' });
         }
+        if (error.code === '22001') {
+            return res.status(400).json({ error: 'El nombre o el tipo superan el largo permitido' });
+        }
         console.error('Error al actualizar el medicamento:', error);
         return res.status(500).json({ error: 'Error interno del servidor al actualizar el medicamento' });
     }
@@ -92,16 +127,15 @@ async function actualizarMedicamento(req, res) {
 async function eliminarMedicamento(req, res) {
     try {
         const { idMedicamento } = req.params;
-        const id = Number(idMedicamento);
-
-        if (isNaN(id)) {
-            return res.status(400).json({ error: 'El idMedicamento debe ser un número válido' });
+        if (!idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'El idMedicamento debe ser un entero positivo' });
         }
+        const id = Number(idMedicamento);
 
         const medicamento = await medicamentoRepository.getMedicamentoPorId(id);
 
         if (!medicamento) {
-            return res.status(404).json({ error: 'Medicamento no encontrada' });
+            return res.status(404).json({ error: 'Medicamento no encontrado' });
         }
 
         await medicamentoRepository.eliminarMedicamento(id);
@@ -111,7 +145,7 @@ async function eliminarMedicamento(req, res) {
         // 23503 = foreign_key_violation en PostgreSQL
         if (error.code === '23503') {
             return res.status(409).json({
-                error: 'No se puede eliminar el medicamento porque está vinculado a registros de inventario o prescripciones'
+                error: 'No se puede eliminar el medicamento porque tiene principios activos asociados o está incluido en recetas. Quite primero sus principios activos.'
             });
         }
         console.error('Error al eliminar el medicamento:', error);
@@ -122,11 +156,10 @@ async function eliminarMedicamento(req, res) {
 async function getPrincipiosActivos(req, res) {
     try {
         const { idMedicamento } = req.params;
-        const idMed = Number(idMedicamento);
-
-        if (isNaN(idMed)) {
-            return res.status(400).json({ error: 'idMedicamento debe ser un número válido' });
+        if (!idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'idMedicamento debe ser un entero positivo' });
         }
+        const idMed = Number(idMedicamento);
 
         const principios = await medicamentoRepository.getPrincipiosActivosDeMedicamento(idMed);
         return res.status(200).json(principios);
@@ -141,14 +174,13 @@ async function agregarPrincipioActivo(req, res) {
         const { idMedicamento } = req.params;
         const { idPrincipioActivo } = req.body;
 
-        const idMed = Number(idMedicamento);
-        const idPa = Number(idPrincipioActivo);
-
-        if (isNaN(idMed) || isNaN(idPa)) {
+        if (!idValido(idMedicamento) || !idValido(idPrincipioActivo)) {
             return res.status(400).json({
-                error: 'idMedicamento e idPrincipioActivo deben ser números válidos'
+                error: 'idMedicamento e idPrincipioActivo deben ser enteros positivos'
             });
         }
+        const idMed = Number(idMedicamento);
+        const idPa = Number(idPrincipioActivo);
 
         const vinculacion = await medicamentoRepository.agregarPrincipioActivoAMedicamento(idMed, idPa);
         return res.status(201).json({
@@ -172,14 +204,13 @@ async function agregarPrincipioActivo(req, res) {
 async function quitarPrincipioActivo(req, res) {
     try {
         const { idMedicamento, idPrincipioActivo } = req.params;
-        const idMed = Number(idMedicamento);
-        const idPa = Number(idPrincipioActivo);
-
-        if (isNaN(idMed) || isNaN(idPa)) {
+        if (!idValido(idMedicamento) || !idValido(idPrincipioActivo)) {
             return res.status(400).json({
-                error: 'idMedicamento e idPrincipioActivo deben ser números válidos'
+                error: 'idMedicamento e idPrincipioActivo deben ser enteros positivos'
             });
         }
+        const idMed = Number(idMedicamento);
+        const idPa = Number(idPrincipioActivo);
 
         const eliminado = await medicamentoRepository.quitarPrincipioActivoDeMedicamento(idMed, idPa);
 

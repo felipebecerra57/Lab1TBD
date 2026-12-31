@@ -47,36 +47,40 @@ async function getTurnoPorId(idTurno){
     return rows[0] || null;
 }
 
-async function getBloquesLibres(idVeterinario, fecha) {
+async function getBloquesLibres(idVeterinario, fecha, idSede = null) {
     const { rows } = await pool.query(
         `with turno_dia as (
-            select horaInicio, horaTermino
+            select idSede, horaInicio, horaTermino
             from Turno
             where idVeterinario = $1
               and diaSemana = extract(isodow from $2::date)
+              and ($3::int is null or idSede = $3)
         ),
         bloques as (
-            select slot as "horaInicio",
-                   slot + interval '30 minutes' as "horaTermino"
-            from turno_dia,
+            select t.idSede as idSede,
+                   slot as inicio,
+                   slot + interval '30 minutes' as termino
+            from turno_dia t,
                  generate_series(
-                     $2::date + horaInicio,
-                     $2::date + horaTermino - interval '30 minutes',
+                     $2::date + t.horaInicio,
+                     $2::date + t.horaTermino - interval '30 minutes',
                      interval '30 minutes'
                  ) as slot
         )
-        select to_char("horaInicio", 'HH24:MI') as "horaInicio",
-               to_char("horaTermino", 'HH24:MI') as "horaTermino"
+        select b.idSede as "idSede",
+               to_char(b.inicio, 'HH24:MI') as "horaInicio",
+               to_char(b.termino, 'HH24:MI') as "horaTermino"
         from bloques b
         where not exists (
             select 1
             from CitaMedica c
             where c.idVeterinario = $1
               and c.estado = 'PROGRAMADA'
-              and c.fecha = b."horaInicio"
+              and c.fecha < b.termino
+              and c.fecha + (c.duracionMin * interval '1 minute') > b.inicio
         )
-        order by b."horaInicio" asc`,
-        [idVeterinario, fecha]
+        order by b.inicio asc, b.idSede asc`,
+        [idVeterinario, fecha, idSede]
     );
     return rows;
 }
@@ -153,23 +157,19 @@ async function eliminarTurno(idTurno){
 }
 
 async function existeCitaAsociada(idTurno){
-    const turnoRes = await pool.query(
-        `SELECT idVeterinario, idSede, diaSemana, horaInicio, horaTermino FROM Turno WHERE idTurno = $1`,
-        [idTurno]
-    );
-    if (turnoRes.rows.length === 0) return false;
-
-    const t = turnoRes.rows[0];
     const { rows } = await pool.query(
         `SELECT 1
-         FROM CitaMedica c
-         WHERE c.idVeterinario = $1
-           AND c.idSede = $2
-           AND EXTRACT(ISODOW FROM c.fecha) = $3
-           AND EXTRACT(HOUR FROM c.fecha) >= EXTRACT(HOUR FROM $4::time)
-           AND EXTRACT(HOUR FROM c.fecha) < EXTRACT(HOUR FROM $5::time)
+         FROM Turno t
+         JOIN CitaMedica c
+           ON c.idVeterinario = t.idVeterinario
+          AND c.idSede = t.idSede
+          AND c.estado <> 'CANCELADA'
+          AND EXTRACT(ISODOW FROM c.fecha) = t.diaSemana
+          AND c.fecha < date_trunc('day', c.fecha) + t.horaTermino
+          AND c.fecha + (c.duracionMin * interval '1 minute') > date_trunc('day', c.fecha) + t.horaInicio
+         WHERE t.idTurno = $1
          LIMIT 1`,
-        [t.idVeterinario, t.idSede, t.diaSemana, t.horaInicio, t.horaTermino]
+        [idTurno]
     );
     return rows.length > 0;
 }

@@ -6,9 +6,20 @@ const ESTADOS = ['PROGRAMADA', 'REALIZADA', 'CANCELADA'];
 const MODALIDADES = ['SEDE', 'DOMICILIO'];
 const DURACION_MIN = 1;
 const DURACION_MAX = 480;
+const TRANSICIONES_ESTADO = {
+    PROGRAMADA: ['PROGRAMADA', 'REALIZADA', 'CANCELADA'],
+    CANCELADA: ['CANCELADA', 'PROGRAMADA'],
+    REALIZADA: ['REALIZADA']
+};
 
 function esIdPositivo(valor) {
     return /^\d+$/.test(String(valor)) && Number(valor) > 0;
+}
+
+function idVeterinarioToken(usuario) {
+    if (!usuario) return null;
+    const valor = usuario.idVeterinario ?? usuario.id_veterinario ?? usuario.idUsuario ?? usuario.id ?? null;
+    return esIdPositivo(valor) ? Number(valor) : null;
 }
 
 function parsePaginacion(query) {
@@ -47,11 +58,13 @@ function parseFechaHora(valor) {
     }
 
     const diaSemana = fechaDia.getUTCDay() === 0 ? 7 : fechaDia.getUTCDay();
+    const fechaLocal = new Date(anio, mes - 1, dia, hora, min, seg);
 
     return {
         fecha: `${anioS}-${mesS}-${diaS} ${horaS}:${minS}:${String(seg).padStart(2, '0')}`,
         diaSemana,
-        horaMin: hora * 60 + min
+        horaMin: hora * 60 + min,
+        fechaMs: fechaLocal.getTime()
     };
 }
 
@@ -74,14 +87,14 @@ function horaAMinutos(horaValor) {
     return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
 }
 
-async function hayTurnoParaCita(idVeterinario, idSede, diaSemana, horaMin) {
+async function hayTurnoParaCita(idVeterinario, idSede, diaSemana, horaMin, duracionMin) {
     const turnosDia = await turnoRepository.getTurnosPorVetDia(idVeterinario, diaSemana);
     return turnosDia.some(t => {
         if (Number(t.idSede) !== Number(idSede)) return false;
         const inicio = horaAMinutos(t.horaInicio);
         const termino = horaAMinutos(t.horaTermino);
         if (inicio === null || termino === null) return false;
-        return horaMin >= inicio && horaMin < termino;
+        return horaMin >= inicio && horaMin + duracionMin <= termino;
     });
 }
 
@@ -116,9 +129,18 @@ async function getCitas(req, res) {
             return res.status(400).json({ error: 'desde no puede ser posterior a hasta' });
         }
 
+        let filtroIdVeterinario = idVeterinario !== undefined ? Number(idVeterinario) : null;
+        if (req.usuario.rol === 'VET') {
+            const idVetToken = idVeterinarioToken(req.usuario);
+            if (!idVetToken) {
+                return res.status(403).json({ error: 'No se pudo identificar al veterinario autenticado' });
+            }
+            filtroIdVeterinario = idVetToken;
+        }
+
         const { page, limit, offset } = parsePaginacion(req.query);
         const filtros = {
-            idVeterinario: idVeterinario !== undefined ? Number(idVeterinario) : null,
+            idVeterinario: filtroIdVeterinario,
             idSede: idSede !== undefined ? Number(idSede) : null,
             desde: desde ?? null,
             hasta: hasta ?? null
@@ -209,6 +231,12 @@ async function getCitaById(req, res) {
                 return res.status(403).json({ error: 'No tienes permiso para ver esta cita' });
             }
         }
+        if (req.usuario.rol === 'VET') {
+            const idVetToken = idVeterinarioToken(req.usuario);
+            if (!idVetToken || Number(cita.idVeterinario) !== idVetToken) {
+                return res.status(403).json({ error: 'No tienes permiso para ver citas de otro veterinario' });
+            }
+        }
 
         return res.status(200).json(cita);
     } catch (error) {
@@ -240,9 +268,16 @@ async function crearCita(req, res) {
             });
         }
 
-        const estadoFinal = estado ?? 'PROGRAMADA';
+        if (estado !== undefined && estado !== null && estado !== 'PROGRAMADA') {
+            return res.status(400).json({ error: 'Una cita nueva debe crearse en estado PROGRAMADA' });
+        }
+        const estadoFinal = 'PROGRAMADA';
         if (!ESTADOS.includes(estadoFinal)) {
             return res.status(400).json({ error: `estado debe ser uno de: ${ESTADOS.join(', ')}` });
+        }
+
+        if (fechaInfo.fechaMs < Date.now()) {
+            return res.status(400).json({ error: 'No se puede agendar una cita en una fecha u hora pasada' });
         }
 
         const modalidadFinal = modalidad ?? 'SEDE';
@@ -275,13 +310,20 @@ async function crearCita(req, res) {
                 return res.status(403).json({ error: 'No tienes permiso para crear citas para esta mascota' });
             }
         }
+        if (req.usuario.rol === 'VET') {
+            const idVetToken = idVeterinarioToken(req.usuario);
+            if (!idVetToken || Number(idVeterinario) !== idVetToken) {
+                return res.status(403).json({ error: 'Un veterinario solo puede crear citas para sí mismo' });
+            }
+        }
 
         // Validar que exista un turno para este veterinario, sede, día y horario
         const turnoValido = await hayTurnoParaCita(
             Number(idVeterinario),
             Number(idSede),
             fechaInfo.diaSemana,
-            fechaInfo.horaMin
+            fechaInfo.horaMin,
+            duracionFinal
         );
         if (!turnoValido) {
             return res.status(409).json({
@@ -334,6 +376,17 @@ async function actualizarCita(req, res) {
             return res.status(404).json({ error: 'Cita médica no encontrada' });
         }
 
+        if (req.usuario.rol === 'VET') {
+            const idVetToken = idVeterinarioToken(req.usuario);
+            if (!idVetToken || Number(citaExistente.idVeterinario) !== idVetToken) {
+                return res.status(403).json({ error: 'No tienes permiso para modificar citas de otro veterinario' });
+            }
+        }
+
+        if (citaExistente.estado === 'REALIZADA') {
+            return res.status(409).json({ error: 'Una cita en estado REALIZADA no puede modificarse' });
+        }
+
         const {fecha, idVeterinario, idMascota, idSede, estado, modalidad, direccionDomicilio, duracionMin} = req.body;
 
         const resolverEntero = (valor, actual) => (valor !== undefined ? valor : actual);
@@ -354,6 +407,12 @@ async function actualizarCita(req, res) {
                 return res.status(403).json({ error: 'No tienes permiso para modificar esta cita o reasignarla a otra mascota' });
             }
         }
+        if (req.usuario.rol === 'VET') {
+            const idVetToken = idVeterinarioToken(req.usuario);
+            if (!idVetToken || Number(idVetValor) !== idVetToken) {
+                return res.status(403).json({ error: 'Un veterinario no puede reasignar la cita a otro veterinario' });
+            }
+        }
 
         const fechaRaw = fecha !== undefined ? fecha : formatearFechaParaSQL(citaExistente.fecha);
         const fechaInfo = parseFechaHora(fechaRaw);
@@ -366,6 +425,17 @@ async function actualizarCita(req, res) {
         const estadoFinal = estado ?? citaExistente.estado;
         if (!ESTADOS.includes(estadoFinal)) {
             return res.status(400).json({ error: `estado debe ser uno de: ${ESTADOS.join(', ')}` });
+        }
+
+        const transicionesPermitidas = TRANSICIONES_ESTADO[citaExistente.estado] || [];
+        if (!transicionesPermitidas.includes(estadoFinal)) {
+            return res.status(409).json({
+                error: `No se puede cambiar una cita de ${citaExistente.estado} a ${estadoFinal}`,
+            });
+        }
+
+        if (estadoFinal === 'PROGRAMADA' && fechaInfo.fechaMs < Date.now()) {
+            return res.status(400).json({ error: 'No se puede programar una cita en una fecha u hora pasada' });
         }
 
         const modalidadFinal = modalidad ?? citaExistente.modalidad;
@@ -410,7 +480,8 @@ async function actualizarCita(req, res) {
                 Number(idVetValor),
                 Number(idSedValor),
                 fechaInfo.diaSemana,
-                fechaInfo.horaMin
+                fechaInfo.horaMin,
+                duracionValor
             );
             if (!turnoValido) {
                 return res.status(409).json({
@@ -474,6 +545,11 @@ async function eliminarCita(req, res) {
 
         return res.status(200).json({ mensaje: 'Cita eliminada de la base de datos exitosamente' });
     } catch (error) {
+        if (error.code === '23503') {
+            return res.status(409).json({
+                error: 'No se puede eliminar la cita porque tiene una atención clínica asociada',
+            });
+        }
         console.error('Error al eliminar la cita:', error);
         return res.status(500).json({ error: 'Error interno del servidor' });
     }

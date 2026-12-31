@@ -282,7 +282,20 @@ async function cargarDatos() {
   }
 
   try {
-    medicamentos.value = (await api.get('/medicamentos')).data;
+    const todos = [];
+    let page = 1;
+    let totalPages = 1;
+    do {
+      const { data } = await api.get('/medicamentos', { params: { page, limit: 100 } });
+      if (Array.isArray(data)) {
+        todos.push(...data);
+        break;
+      }
+      todos.push(...(data.medicamentos || []));
+      totalPages = Number(data.totalPages) || 0;
+      page += 1;
+    } while (page <= totalPages);
+    medicamentos.value = todos;
   } catch {
     medicamentos.value = [];
   }

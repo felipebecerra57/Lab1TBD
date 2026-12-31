@@ -204,7 +204,8 @@ async function consultarDisponibilidad() {
   bloques.value = [];
 
   try {
-    const data = await getBloquesLibres(idVeterinario.value, fecha.value);
+    const idSedeFiltro = route.query.sede || undefined;
+    const data = await getBloquesLibres(idVeterinario.value, fecha.value, idSedeFiltro);
     bloques.value = Array.isArray(data) ? data : (data.bloques || []);
     consultado.value = true;
   } catch (err) {
@@ -240,12 +241,12 @@ async function confirmarYAgendar(bloque) {
     return;
   }
 
-  // 1. Obtener la sede del veterinario seleccionado o de la URL
+  // 1. Preferir la sede del bloque; si no viene, usar la del veterinario o de la URL
   const vetSeleccionado = veterinarios.value.find(
       v => String(obtenerId(v)) === String(idVeterinario.value)
   );
 
-  const idSede = route.query.sede || vetSeleccionado?.idsede || vetSeleccionado?.idSede;
+  const idSede = bloque.idSede ?? bloque.idsede ?? (route.query.sede || vetSeleccionado?.idsede || vetSeleccionado?.idSede);
 
   if (!idSede) {
     alert('No se pudo determinar la sede del veterinario para agendar la cita.');

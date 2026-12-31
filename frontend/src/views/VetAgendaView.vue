@@ -186,19 +186,45 @@ function obtenerIdVeterinarioToken() {
   }
 }
 
+let citasRequestId = 0;
+
+async function cargarTodasLasPaginas(url, paramsBase, headers = {}) {
+  const limit = 100;
+  let page = 1;
+  let totalPages = 1;
+  const acumulado = [];
+
+  do {
+    const { data } = await api.get(url, {
+      params: { ...paramsBase, page, limit },
+      headers
+    });
+    if (Array.isArray(data)) {
+      acumulado.push(...data);
+      break;
+    }
+    const lista = data.turnos || data.citas || data.data || [];
+    acumulado.push(...lista);
+    totalPages = Number(data.totalPages) || 0;
+    if (totalPages <= page || lista.length === 0) break;
+    page += 1;
+  } while (page <= totalPages);
+
+  return acumulado;
+}
+
 async function cargarTurnos() {
   cargandoTurnos.value = true;
   try {
     const idVet = obtenerIdVeterinarioToken();
-    const params = { _t: Date.now(), limit: 100 };
+    const params = { _t: Date.now() };
     if (idVet && !isNaN(Number(idVet))) {
       params.idVeterinario = Number(idVet);
     }
-    const { data } = await api.get('/turnos', {
-      params,
-      headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+    turnos.value = await cargarTodasLasPaginas('/turnos', params, {
+      'Cache-Control': 'no-cache',
+      'Pragma': 'no-cache'
     });
-    turnos.value = Array.isArray(data) ? data : (data.turnos || data.data || []);
   } catch (e) {
     console.error('Error al cargar turnos:', e);
   } finally {
@@ -207,19 +233,23 @@ async function cargarTurnos() {
 }
 
 async function cargarCitasSemana() {
+  const requestId = ++citasRequestId;
   const dias = diasSemanaCalendario.value;
   if (!dias.length) return;
   const idVet = obtenerIdVeterinarioToken();
 
   try {
-    const params = { desde: dias[0].fechaStr, hasta: dias[6].fechaStr, limit: 100 };
+    const params = { desde: dias[0].fechaStr, hasta: dias[6].fechaStr };
     if (idVet && !isNaN(Number(idVet))) {
       params.idVeterinario = Number(idVet);
     }
-    const { data } = await api.get('/citas', { params });
-    citasSemana.value = Array.isArray(data) ? data : (data.citas || data.data || []);
+    const citas = await cargarTodasLasPaginas('/citas', params);
+    if (requestId !== citasRequestId) return;
+    citasSemana.value = citas;
   } catch {
-    citasSemana.value = [];
+    if (requestId === citasRequestId) {
+      citasSemana.value = [];
+    }
   }
 }
 

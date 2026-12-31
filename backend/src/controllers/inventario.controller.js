@@ -1,11 +1,24 @@
 const inventarioRepository = require('../repositories/inventario.repository');
+const { idValido } = require('../util/validar');
+
+function cantidadValida(valor) {
+    if (valor === null || valor === undefined || valor === '') return false;
+    const cantidad = Number(valor);
+    return Number.isInteger(cantidad) && cantidad >= 0;
+}
 
 async function getInventarios(req, res) {
     try {
         const { idSede, idMedicamento } = req.query;
+        if (idSede !== undefined && idSede !== '' && !idValido(idSede)) {
+            return res.status(400).json({ error: 'idSede debe ser un entero positivo' });
+        }
+        if (idMedicamento !== undefined && idMedicamento !== '' && !idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'idMedicamento debe ser un entero positivo' });
+        }
         const inventarios = await inventarioRepository.getInventarios(
-            idSede ? Number(idSede) : null,
-            idMedicamento ? Number(idMedicamento) : null
+            idSede !== undefined && idSede !== '' ? Number(idSede) : null,
+            idMedicamento !== undefined && idMedicamento !== '' ? Number(idMedicamento) : null
         );
         return res.status(200).json(inventarios);
     } catch (error) {
@@ -17,12 +30,11 @@ async function getInventarios(req, res) {
 async function getInventarioPorId(req, res) {
     try {
         const { idSede, idMedicamento } = req.params;
+        if (!idValido(idSede) || !idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'idSede e idMedicamento deben ser enteros positivos' });
+        }
         const sede = Number(idSede);
         const medicamento = Number(idMedicamento);
-
-        if (isNaN(sede) || isNaN(medicamento)) {
-            return res.status(400).json({ error: 'idSede e idMedicamento deben ser números válidos' });
-        }
 
         const inventario = await inventarioRepository.getInventarioPorId(sede, medicamento);
         if (!inventario) {
@@ -46,15 +58,14 @@ async function crearInventario(req, res) {
             });
         }
 
+        if (!idValido(idSede) || !idValido(idMedicamento) || !cantidadValida(cantidad)) {
+            return res.status(400).json({
+                error: 'Los IDs deben ser enteros positivos y la cantidad debe ser un entero mayor o igual a 0',
+            });
+        }
         const sede = Number(idSede);
         const med = Number(idMedicamento);
         const cant = Number(cantidad);
-
-        if (isNaN(sede) || isNaN(med) || isNaN(cant) || cant < 0) {
-            return res.status(400).json({
-                error: 'Los IDs deben ser números y la cantidad debe ser un entero mayor o igual a 0',
-            });
-        }
 
         const nuevoInventario = await inventarioRepository.crearInventario(sede, med, cant);
 
@@ -68,6 +79,9 @@ async function crearInventario(req, res) {
         if (error.code === '23503') {
             return res.status(404).json({ error: 'La sede o el medicamento especificado no existen' });
         }
+        if (error.code === '23514') {
+            return res.status(400).json({ error: 'La cantidad debe ser un entero mayor o igual a 0' });
+        }
         console.error('Error al crear el inventario:', error);
         return res.status(500).json({ error: 'Error interno del servidor al crear el inventario' });
     }
@@ -76,17 +90,16 @@ async function crearInventario(req, res) {
 async function actualizarInventario(req, res) {
     try {
         const { idSede, idMedicamento } = req.params;
+        if (!idValido(idSede) || !idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'idSede e idMedicamento deben ser enteros positivos' });
+        }
         const sede = Number(idSede);
         const medicamento = Number(idMedicamento);
 
-        if (isNaN(sede) || isNaN(medicamento)) {
-            return res.status(400).json({ error: 'idSede e idMedicamento deben ser números válidos' });
-        }
-
         const { cantidad } = req.body;
 
-        if (cantidad === undefined || isNaN(Number(cantidad)) || Number(cantidad) < 0) {
-            return res.status(400).json({ error: 'La cantidad debe ser un número entero mayor o igual a 0' });
+        if (!cantidadValida(cantidad)) {
+            return res.status(400).json({ error: 'La cantidad debe ser un entero mayor o igual a 0' });
         }
 
         const actualizada = await inventarioRepository.actualizarInventario(
@@ -112,12 +125,11 @@ async function actualizarInventario(req, res) {
 async function eliminarInventario(req, res) {
     try {
         const { idSede, idMedicamento } = req.params;
+        if (!idValido(idSede) || !idValido(idMedicamento)) {
+            return res.status(400).json({ error: 'idSede e idMedicamento deben ser enteros positivos' });
+        }
         const sede = Number(idSede);
         const medicamento = Number(idMedicamento);
-
-        if (isNaN(sede) || isNaN(medicamento)) {
-            return res.status(400).json({ error: 'idSede e idMedicamento deben ser números válidos' });
-        }
 
         const eliminado = await inventarioRepository.eliminarInventario(sede, medicamento);
 

@@ -1,5 +1,15 @@
 const turnoRepository = require('../repositories/turno.repository');
-const citaMedicaRepository = require('../repositories/citaMedica.repository');
+
+function esIdPositivo(valor) {
+    return /^\d+$/.test(String(valor)) && Number(valor) > 0;
+}
+
+function esFechaDia(valor) {
+    if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+    const [y, m, d] = valor.split('-').map(Number);
+    const fecha = new Date(Date.UTC(y, m - 1, d));
+    return fecha.getUTCFullYear() === y && fecha.getUTCMonth() === m - 1 && fecha.getUTCDate() === d;
+}
 
 function horaAMinutos(horaValor) {
     if (horaValor === null || horaValor === undefined) return null;
@@ -9,13 +19,26 @@ function horaAMinutos(horaValor) {
         return horaValor.getUTCHours() * 60 + horaValor.getUTCMinutes();
     }
 
-    const h = String(horaValor);
-
-    // Formato "HH:MM" o "HH:MM:SS"
-    const match = h.match(/^(\d{1,2}):(\d{2})/);
+    const match = String(horaValor).trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
     if (!match) return null;
 
-    return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+    const horas = Number(match[1]);
+    const minutos = Number(match[2]);
+    const segundos = match[3] ? Number(match[3]) : 0;
+    if (horas > 23 || minutos > 59 || segundos > 59) return null;
+
+    return horas * 60 + minutos;
+}
+
+function manejarErrorTurno(error, res, mensaje) {
+    if (error.code === '23514') {
+        return res.status(400).json({ error: 'Los datos del turno no cumplen las restricciones de día u horario' });
+    }
+    if (error.code === '23503') {
+        return res.status(400).json({ error: 'El veterinario o la sede indicados no existen' });
+    }
+    console.error(mensaje, error);
+    return res.status(500).json({ error: 'Error interno del servidor' });
 }
 
 function hayTurnoSedeDistintaConMenosDeUnaHora(turnosDia, idSedeNuevo, horaInicioNuevo, horaTerminoNuevo, idTurnoExcluir = null) {
@@ -88,8 +111,8 @@ async function getTurnoPorId(req, res) {
     try {
         const { idTurno } = req.params;
 
-        if (!idTurno) {
-            return res.status(400).json({ error: 'El id del turno es requerido' });
+        if (!esIdPositivo(idTurno)) {
+            return res.status(400).json({ error: 'El id del turno debe ser un entero positivo' });
         }
 
         const turno = await turnoRepository.getTurnoPorId(idTurno);
@@ -114,7 +137,7 @@ async function getTurnoPorId(req, res) {
 
 async function getBloquesLibres(req, res) {
     try {
-        const { idVeterinario, fecha } = req.query;
+        const { idVeterinario, fecha, idSede } = req.query;
 
         if (!idVeterinario || !fecha) {
             return res.status(400).json({
@@ -122,12 +145,27 @@ async function getBloquesLibres(req, res) {
             });
         }
 
-        const idVet = Number(idVeterinario);
-        if (isNaN(idVet)) {
-            return res.status(400).json({ error: 'idVeterinario debe ser un número válido' });
+        if (!esIdPositivo(idVeterinario)) {
+            return res.status(400).json({ error: 'idVeterinario debe ser un entero positivo' });
+        }
+        if (!esFechaDia(fecha)) {
+            return res.status(400).json({ error: 'fecha debe tener formato YYYY-MM-DD' });
+        }
+        if (idSede !== undefined && idSede !== '' && !esIdPositivo(idSede)) {
+            return res.status(400).json({ error: 'idSede debe ser un entero positivo' });
         }
 
-        const bloques = await turnoRepository.getBloquesLibres(idVet, fecha);
+        const ahora = new Date();
+        const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+        if (fecha < hoy) {
+            return res.status(400).json({ error: 'La fecha no puede ser anterior a hoy' });
+        }
+
+        const bloques = await turnoRepository.getBloquesLibres(
+            Number(idVeterinario),
+            fecha,
+            idSede !== undefined && idSede !== '' ? Number(idSede) : null
+        );
         return res.status(200).json(bloques);
     } catch (error) {
         console.error('Error al obtener bloques libres:', error);
@@ -145,17 +183,28 @@ async function crearTurno(req, res) {
             });
         }
 
+        if (!esIdPositivo(idVeterinario) || !esIdPositivo(idSede)) {
+            return res.status(400).json({
+                error: 'idVeterinario e idSede deben ser enteros positivos',
+            });
+        }
+
         const idVetNum = Number(idVeterinario);
         const idSedeNum = Number(idSede);
         const diaNum = Number(diaSemana);
 
-        if (isNaN(idVetNum) || isNaN(idSedeNum) || isNaN(diaNum)) {
-            return res.status(400).json({
-                error: 'idVeterinario, idSede y diaSemana deben ser números válidos',
-            });
+        if (!Number.isInteger(diaNum) || diaNum < 1 || diaNum > 7) {
+            return res.status(400).json({ error: 'diaSemana debe ser un entero entre 1 y 7' });
         }
 
-        if (horaTermino <= horaInicio) {
+        const inicioMin = horaAMinutos(horaInicio);
+        const terminoMin = horaAMinutos(horaTermino);
+        if (inicioMin === null || terminoMin === null) {
+            return res.status(400).json({
+                error: 'Las horas deben tener formato HH:MM o HH:MM:SS válido',
+            });
+        }
+        if (terminoMin <= inicioMin) {
             return res.status(400).json({
                 error: 'La hora de término debe ser posterior a la hora de inicio',
             });
@@ -184,24 +233,24 @@ async function crearTurno(req, res) {
 
         return res.status(201).json({ mensaje: 'Turno creado exitosamente', idTurno });
     } catch (error) {
-        console.error('Error al crear el turno:', error);
-        return res.status(500).json({ error: 'Error interno del servidor al crear el turno' });
+        return manejarErrorTurno(error, res, 'Error al crear el turno:');
     }
 }
 
 async function actualizarTurno(req, res) {
     try {
         const { idTurno } = req.params;
-        const id = Number(idTurno);
-        if (isNaN(id)) {
-            return res.status(400).json({ error: 'El idTurno debe ser un número válido' });
+        if (!esIdPositivo(idTurno)) {
+            return res.status(400).json({ error: 'El idTurno debe ser un entero positivo' });
         }
+        const id = Number(idTurno);
         const {idVeterinario, idSede, diaSemana, horaInicio, horaTermino} = req.body;
 
-        if (horaInicio && horaTermino && horaTermino <= horaInicio) {
-            return res.status(400).json({
-                error: 'La hora de término debe ser posterior a la hora de inicio',
-            });
+        if (idVeterinario !== undefined && !esIdPositivo(idVeterinario)) {
+            return res.status(400).json({ error: 'idVeterinario debe ser un entero positivo' });
+        }
+        if (idSede !== undefined && !esIdPositivo(idSede)) {
+            return res.status(400).json({ error: 'idSede debe ser un entero positivo' });
         }
 
         // Obtener turno actual para mezclar valores por defecto en la validación de solapamiento
@@ -216,8 +265,21 @@ async function actualizarTurno(req, res) {
         const hInicio = horaInicio !== undefined ? horaInicio : turnoActual.horaInicio;
         const hTermino = horaTermino !== undefined ? horaTermino : turnoActual.horaTermino;
 
-        if (isNaN(vetId) || isNaN(dia) || isNaN(idSedeNum)) {
-            return res.status(400).json({ error: 'Datos de turno inválidos' });
+        if (!Number.isInteger(dia) || dia < 1 || dia > 7) {
+            return res.status(400).json({ error: 'diaSemana debe ser un entero entre 1 y 7' });
+        }
+
+        const inicioMin = horaAMinutos(hInicio);
+        const terminoMin = horaAMinutos(hTermino);
+        if (inicioMin === null || terminoMin === null) {
+            return res.status(400).json({
+                error: 'Las horas deben tener formato HH:MM o HH:MM:SS válido',
+            });
+        }
+        if (terminoMin <= inicioMin) {
+            return res.status(400).json({
+                error: 'La hora de término debe ser posterior a la hora de inicio',
+            });
         }
 
         const yaExiste = await turnoRepository.existeTurnoSolapado(vetId, dia, hInicio, hTermino, id);
@@ -252,43 +314,24 @@ async function actualizarTurno(req, res) {
 
         return res.status(200).json({ mensaje: 'Turno actualizado exitosamente' });
     } catch (error) {
-        console.error('Error al actualizar el turno:', error);
-        return res.status(500).json({ error: 'Error interno del servidor al actualizar el turno' });
+        return manejarErrorTurno(error, res, 'Error al actualizar el turno:');
     }
 }
 
 async function eliminarTurno(req, res) {
     try {
         const { idTurno } = req.params;
+        if (!esIdPositivo(idTurno)) {
+            return res.status(400).json({ error: 'El idTurno debe ser un entero positivo' });
+        }
         const id = Number(idTurno);
 
-        if (isNaN(id)) {
-            return res.status(400).json({ error: 'El idTurno debe ser un número válido' });
-        }
-
         const turno = await turnoRepository.getTurnoPorId(id);
-
         if (!turno) {
-            return res.status(404).json({ error: 'Turno no encontrada' });
+            return res.status(404).json({ error: 'Turno no encontrado' });
         }
 
-        // Verificar si hay citas asociadas a este turno (mismo vet, sede, día y rango horario)
-        const citasVetSede = await citaMedicaRepository.getCitas(turno.idVeterinario, turno.idSede);
-        const diaSemanaTurno = Number(turno.diaSemana);
-        const hInicioTurno = horaAMinutos(turno.horaInicio);
-        const hTerminoTurno = horaAMinutos(turno.horaTermino);
-
-        const tieneCita = citasVetSede.some(c => {
-            if (!c.fecha) return false;
-            const fechaCita = new Date(c.fecha);
-            const diaSemanaCita = fechaCita.getDay() === 0 ? 7 : fechaCita.getDay();
-            if (diaSemanaCita !== diaSemanaTurno) return false;
-
-            const horaCita = fechaCita.getUTCHours() * 60 + fechaCita.getUTCMinutes();
-            if (horaCita >= hInicioTurno && horaCita < hTerminoTurno) return true;
-            return false;
-        });
-
+        const tieneCita = await turnoRepository.existeCitaAsociada(id);
         if (tieneCita) {
             return res.status(409).json({
                 error: 'No se puede eliminar el turno porque tiene citas médicas asociadas',
@@ -299,8 +342,7 @@ async function eliminarTurno(req, res) {
 
         return res.status(200).json({ mensaje: 'Turno eliminado de la base de datos exitosamente' });
     } catch (error) {
-        console.error('Error al eliminar el turno:', error);
-        return res.status(500).json({ error: 'Error interno del servidor al eliminar el turno' });
+        return manejarErrorTurno(error, res, 'Error al eliminar el turno:');
     }
 }
 

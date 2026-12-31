@@ -28,6 +28,12 @@ const routes = [
         meta: { requiresAuth: true, rol: 'ADMIN' }
     },
     {
+        path: '/admin/principios-activos',
+        name: 'AdminPrincipiosActivos',
+        component: () => import('../views/AdminPrincipiosActivosView.vue'),
+        meta: { requiresAuth: true, rol: 'ADMIN' }
+    },
+    {
         path: '/admin/estadisticas',
         name: 'AdminEstadisticas',
         component: () => import('../views/AdminEstadisticasView.vue'),
@@ -49,12 +55,14 @@ const routes = [
     {
         path: '/vet/agenda',
         name: 'vet-agenda',
-        component: VetAgendaView
+        component: VetAgendaView,
+        meta: { requiresAuth: true, rol: 'VET' }
     },
     {
         path: '/agenda',
         name: 'Agenda',
-        component: AgendaView
+        component: AgendaView,
+        meta: { requiresAuth: true, rol: ['TUTOR', 'VET', 'ADMIN'] }
     },
     {
         path: '/admin/inventario',
