@@ -382,6 +382,52 @@ AFTER UPDATE ON Diagnostico
 FOR EACH ROW
 EXECUTE FUNCTION fn_auditoria_diagnostico();
 
+-- Trigger 3: Impedir agendar cita a domicilio fuera del área de cobertura de la sede
+CREATE OR REPLACE FUNCTION fn_validar_cobertura_domicilio()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_ubicacion_tutor geometry(Point, 4326);
+    v_area_cobertura  geometry(Polygon, 4326);
+BEGIN
+    IF NEW.modalidad <> 'DOMICILIO' THEN
+        RETURN NEW;
+    END IF;
+
+    -- Obtener la ubicación del tutor a partir de la mascota
+    SELECT t.ubicacion INTO v_ubicacion_tutor
+    FROM Mascota m
+    JOIN Tutor t ON m.idTutor = t.idTutor
+    WHERE m.idMascota = NEW.idMascota;
+
+    -- Obtener el polígono de cobertura de la sede asignada
+    SELECT s.area_cobertura INTO v_area_cobertura
+    FROM Sede s
+    WHERE s.idSede = NEW.idSede;
+
+    -- Validar que existan ambas geometrías
+    IF v_ubicacion_tutor IS NULL THEN
+        RAISE EXCEPTION 'COBERTURA: El tutor de la mascota (ID %) no tiene una ubicación geográfica registrada.', NEW.idMascota;
+    END IF;
+
+    IF v_area_cobertura IS NULL THEN
+        RAISE EXCEPTION 'COBERTURA: La sede (ID %) no tiene definida un área de cobertura para atención a domicilio.', NEW.idSede;
+    END IF;
+
+    -- Verificar si el punto del tutor está contenido en el polígono de la sede
+    IF NOT ST_Contains(v_area_cobertura, v_ubicacion_tutor) THEN
+        RAISE EXCEPTION 'COBERTURA: La dirección del tutor está fuera del polígono de cobertura de la sede asignada (ID %).', NEW.idSede;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Crear el Trigger y vincularlo a la tabla CitaMedica
+CREATE TRIGGER trg_validar_cobertura_domicilio
+BEFORE INSERT OR UPDATE OF modalidad, idSede, idMascota ON CitaMedica
+FOR EACH ROW
+EXECUTE FUNCTION fn_validar_cobertura_domicilio();
+
 
 -- Procedimiento 1: Registrar atención clínica completa
 CREATE or replace PROCEDURE prd_registrar_atencion(
@@ -634,11 +680,26 @@ INSERT INTO Usuario (idUsuario, email, passwordHash) VALUES
 -- ---------------------------------------------------------------------
 -- Sedes (idAdmin se asigna al final por la relación circular)
 -- ---------------------------------------------------------------------
-INSERT INTO Sede (idSede, nombre, calle, numero, comuna, telefono, ubicacion) VALUES
+INSERT INTO Sede (idSede, nombre, calle, numero, comuna, telefono, ubicacion, area_cobertura) VALUES
     (1, 'Sede Providencia', 'Av. Providencia', 1550, 'Providencia', '+56222334455',
-     ST_SetSRID(ST_MakePoint(-70.6168, -33.4274), 4326)),
+     ST_SetSRID(ST_MakePoint(-70.6168, -33.4274), 4326),
+     ST_SetSRID(ST_GeomFromText('POLYGON((
+         -70.6350 -33.4050,
+         -70.5850 -33.4050,
+         -70.5850 -33.4450,
+         -70.6350 -33.4450,
+         -70.6350 -33.4050
+     ))'), 4326)),
+     
     (2, 'Sede Maipú',       'Av. Pajaritos',   3020, 'Maipú',       '+56226677889',
-     ST_SetSRID(ST_MakePoint(-70.7520, -33.4920), 4326));
+     ST_SetSRID(ST_MakePoint(-70.7520, -33.4920), 4326),
+     ST_SetSRID(ST_GeomFromText('POLYGON((
+         -70.7900 -33.4700,
+         -70.7200 -33.4700,
+         -70.7200 -33.5300,
+         -70.7900 -33.5300,
+         -70.7900 -33.4700
+     ))'), 4326));
 
 -- ---------------------------------------------------------------------
 -- Empleados, administradores y veterinarios
@@ -663,11 +724,13 @@ UPDATE Sede SET idAdmin = 2 WHERE idSede = 2;
 -- ---------------------------------------------------------------------
 -- Tutores
 -- ---------------------------------------------------------------------
-INSERT INTO Tutor (idTutor, rut, telefono, calle, numero, comuna) VALUES
-    (6, '18.111.222-3', '+56966666666', 'Los Leones',     450, 'Providencia'),
-    (7, '19.222.333-4', '+56977777777', 'Av. 5 de Abril', 1200, 'Maipú'),
-    (8, '20.333.444-5', '+56988888888', 'Irarrázaval',    3300, 'Ñuñoa');
-
+INSERT INTO Tutor (idTutor, rut, telefono, calle, numero, comuna, ubicacion) VALUES
+    (6, '18.111.222-3', '+56966666666', 'Los Leones',     450, 'Providencia',
+     ST_SetSRID(ST_MakePoint(-70.6062, -33.4240), 4326)), -- Dentro de Sede Providencia
+    (7, '19.222.333-4', '+56977777777', 'Av. 5 de Abril', 1200, 'Maipú',
+     ST_SetSRID(ST_MakePoint(-70.7580, -33.5090), 4326)), -- Dentro de Sede Maipú
+    (8, '20.333.444-5', '+56988888888', 'Irarrázaval',    3300, 'Ñuñoa',
+     ST_SetSRID(ST_MakePoint(-70.5975, -33.4545), 4326)); -- Fuera de cobertura 
 -- ---------------------------------------------------------------------
 -- Catálogos
 -- ---------------------------------------------------------------------
