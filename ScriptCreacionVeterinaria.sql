@@ -894,3 +894,105 @@ COMMIT;
 
 -- Refrescar la vista materializada con los datos nuevos
 SELECT fn_refrescar_estadisticas();
+
+
+-- =====================================================================
+-- VIGILANCIA EPIDEMIOLÓGICA
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS Comuna(
+    idComuna serial primary key,
+    nombre varchar(50) unique not null,
+    geom geometry(MultiPolygon, 4326) not null
+);
+CREATE INDEX IF NOT EXISTS idx_comuna_geom_gist ON Comuna USING GIST (geom);
+
+-- Catálogo de enfermedades contagiosas. Se cruza con Diagnostico.nombre
+CREATE TABLE IF NOT EXISTS EnfermedadContagiosa(
+    idEnfermedad serial primary key,
+    nombre varchar(50) unique not null
+);
+
+CREATE TABLE IF NOT EXISTS RefrescoEpidemiologia(
+    id int primary key default 1 check (id = 1),
+    fecha timestamptz not null default now()
+);
+
+-- Polígonos simplificados (rectángulos), solo para demostración
+INSERT INTO Comuna (nombre, geom) VALUES
+    ('Providencia', ST_Multi(ST_MakeEnvelope(-70.635,-33.445,-70.59,-33.41,4326))),
+    ('Santiago', ST_Multi(ST_MakeEnvelope(-70.68,-33.47,-70.635,-33.43,4326))),
+    ('Ñuñoa', ST_Multi(ST_MakeEnvelope(-70.635,-33.475,-70.57,-33.445,4326))),
+    ('Las Condes', ST_Multi(ST_MakeEnvelope(-70.59,-33.445,-70.52,-33.38,4326))),
+    ('Maipú', ST_Multi(ST_MakeEnvelope(-70.8,-33.55,-70.73,-33.48,4326))),
+    ('Estación Central', ST_Multi(ST_MakeEnvelope(-70.73,-33.49,-70.68,-33.44,4326)))
+ON CONFLICT (nombre) DO NOTHING;
+
+INSERT INTO EnfermedadContagiosa (nombre) VALUES
+    ('Parvovirus'), ('Moquillo'), ('Leucemia felina'), ('Sarna sarcóptica')
+ON CONFLICT (nombre) DO NOTHING;
+
+-- Casos de prueba: un tutor, una mascota, una atención y un diagnóstico por fila
+DO $$
+DECLARE
+    r record;
+    v_usuario int; v_mascota int; v_ficha int; v_atencion int;
+    v_n int := 0;
+BEGIN
+    IF EXISTS (SELECT 1 FROM Usuario WHERE email LIKE 'epi%@correo.cl') THEN RETURN; END IF;
+    FOR r IN SELECT * FROM (VALUES
+        ('Parvovirus',       -70.760, -33.510,  2),
+        ('Parvovirus',       -70.755, -33.515,  5),
+        ('Parvovirus',       -70.765, -33.505,  9),
+        ('Moquillo',         -70.750, -33.520, 12),
+        ('Parvovirus',       -70.750, -33.512, 40),
+        ('Moquillo',         -70.660, -33.450,  4),
+        ('Moquillo',         -70.655, -33.455, 20),
+        ('Parvovirus',       -70.605, -33.460,  7),
+        ('Leucemia felina',  -70.600, -33.455, 30),
+        ('Leucemia felina',  -70.615, -33.425, 60),
+        ('Sarna sarcóptica', -70.700, -33.465, 15)
+    ) AS c(enfermedad, lng, lat, dias)
+    LOOP
+        v_n := v_n + 1;
+        INSERT INTO Usuario (email, passwordHash)
+        VALUES ('epi' || v_n || '@correo.cl', 'sin-acceso') RETURNING idUsuario INTO v_usuario;
+        INSERT INTO Tutor (idTutor, rut, ubicacion)
+        VALUES (v_usuario, 'EPI-' || v_n, ST_SetSRID(ST_MakePoint(r.lng, r.lat), 4326));
+        INSERT INTO Mascota (nombre, idTutor, idEspecie)
+        VALUES ('Caso ' || v_n, v_usuario, CASE WHEN r.enfermedad = 'Leucemia felina' THEN 2 ELSE 1 END)
+        RETURNING idMascota INTO v_mascota;
+        INSERT INTO FichaClinica (idMascota) VALUES (v_mascota) RETURNING idFicha INTO v_ficha;
+        INSERT INTO AtencionClinica (idFicha, idVeterinario, fecha, motivoConsulta)
+        VALUES (v_ficha, 3, current_date - r.dias + time '10:00', 'Control')
+        RETURNING idAtencion INTO v_atencion;
+        INSERT INTO Diagnostico (idAtencion, nombre, detalle)
+        VALUES (v_atencion, r.enfermedad, 'Caso de prueba');
+    END LOOP;
+END $$;
+
+-- Casos por comuna, enfermedad y día. La comuna es la que contiene el domicilio del tutor
+DROP MATERIALIZED VIEW IF EXISTS mv_vigilancia_epidemiologica;
+CREATE MATERIALIZED VIEW mv_vigilancia_epidemiologica AS
+SELECT c.idComuna, e.idEnfermedad, ac.fecha::date AS fecha,
+       COUNT(DISTINCT ac.idAtencion)::int AS casos
+FROM Diagnostico d
+JOIN EnfermedadContagiosa e ON lower(trim(d.nombre)) = lower(e.nombre)
+JOIN AtencionClinica ac ON ac.idAtencion = d.idAtencion
+JOIN FichaClinica f ON f.idFicha = ac.idFicha
+JOIN Mascota m ON m.idMascota = f.idMascota
+JOIN Tutor t ON t.idTutor = m.idTutor
+JOIN Comuna c ON ST_Contains(c.geom, t.ubicacion)
+GROUP BY c.idComuna, e.idEnfermedad, ac.fecha::date;
+
+-- Obligatorio para REFRESH ... CONCURRENTLY
+CREATE UNIQUE INDEX idx_mv_vigilancia_unica
+    ON mv_vigilancia_epidemiologica (idComuna, idEnfermedad, fecha);
+
+INSERT INTO RefrescoEpidemiologia (id) VALUES (1)
+ON CONFLICT (id) DO UPDATE SET fecha = now();
+
+CREATE OR REPLACE FUNCTION fn_refrescar_vigilancia()
+RETURNS timestamptz AS $$
+    REFRESH MATERIALIZED VIEW CONCURRENTLY mv_vigilancia_epidemiologica;
+    UPDATE RefrescoEpidemiologia SET fecha = now() WHERE id = 1 RETURNING fecha;
+$$ LANGUAGE sql;

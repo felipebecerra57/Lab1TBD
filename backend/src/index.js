@@ -29,6 +29,7 @@ app.use('/api/reportes', reporteRoutes);
 app.use('/api/inventario', inventarioRoutes);
 app.use('/api/usuarios', require('./routes/usuario.routes'));
 app.use('/api/usuarios', require('./routes/ubicacionRoutes'));
+app.use('/api/epidemiologia', require('./routes/epidemiologia.routes'));
 app.use('/api/diagnosticos', require('./routes/diagnostico.routes'));
 app.use('/api/recetas', require('./routes/receta.routes'));
 app.use('/api/atenciones', require('./routes/atencion.routes'));
