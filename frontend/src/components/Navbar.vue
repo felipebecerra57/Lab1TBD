@@ -16,6 +16,7 @@
         <li><router-link to="/admin/vacunas">Vacunas</router-link></li>
         <li><router-link to="/admin/principios-activos">Principios Activos</router-link></li>
         <li><router-link to="/admin/estadisticas">Estadísticas</router-link></li>
+        <li><router-link to="/epidemiologia">Epidemiología</router-link></li>
         <li><router-link to="/admin/auditoria">Auditoría</router-link></li>
         <li><router-link to="/agenda">Agenda</router-link></li>
       </template>
@@ -26,6 +27,7 @@
         <li><router-link to="/vet/vacunacion">Vacunación</router-link></li>
         <li><router-link to="/alergias">Alergias</router-link></li>
         <li><router-link to="/vet/agenda">Agenda</router-link></li>
+        <li><router-link to="/epidemiologia">Epidemiología</router-link></li>
       </template>
 
       <!-- Enlaces exclusivos para TUTOR -->

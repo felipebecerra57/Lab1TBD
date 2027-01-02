@@ -32,6 +32,12 @@ const routes = [
         meta: { requiresAuth: true, rol: ['ADMIN', 'VET'] }
     },
     {
+        path: '/epidemiologia',
+        name: 'Epidemiologia',
+        component: () => import('../views/EpidemiologiaView.vue'),
+        meta: { requiresAuth: true, rol: ['ADMIN', 'VET'] }
+    },
+    {
         path: '/admin/auditoria',
         name: 'AdminAuditoria',
         component: () => import('../views/AdminAuditoriaView.vue'),
