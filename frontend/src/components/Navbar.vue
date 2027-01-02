@@ -31,6 +31,7 @@
       <!-- Enlaces exclusivos para TUTOR -->
       <template v-if="rol === 'TUTOR'">
         <li><router-link to="/tutor/mascotas">Mis Mascotas</router-link></li>
+        <li><router-link to="/tutor/sedes">Sedes Cercanas</router-link></li>
       </template>
     </ul>
 

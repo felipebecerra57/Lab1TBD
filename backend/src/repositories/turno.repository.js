@@ -79,6 +79,7 @@ async function getBloquesLibres(idVeterinario, fecha, idSede = null) {
               and c.fecha < b.termino
               and c.fecha + (c.duracionMin * interval '1 minute') > b.inicio
         )
+          and ($2::date > current_date or b.inicio > localtimestamp)
         order by b.inicio asc, b.idSede asc`,
         [idVeterinario, fecha, idSede]
     );

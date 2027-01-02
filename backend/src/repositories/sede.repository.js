@@ -97,6 +97,7 @@ async function getSedesCercanasGeoJSON({ lng, lat, fecha, radioMetros = null, li
                   AND c.fecha < b.termino
                   AND c.fecha + (c.duracionMin * INTERVAL '1 minute') > b.inicio
             )
+              AND ($3::date > CURRENT_DATE OR b.inicio > LOCALTIMESTAMP)
         ),
         bloques_por_hora AS (
             SELECT bl.idSede,
@@ -136,11 +137,13 @@ async function getSedesCercanasGeoJSON({ lng, lat, fecha, radioMetros = null, li
                    s.idAdmin,
                    s.ubicacion,
                    ROUND(ST_Distance(s.ubicacion::geography, pt.geom::geography)::numeric, 2) AS distancia_metros,
-                   ds.cantidad_bloques,
-                   ds.bloques_disponibles
+                   COALESCE(ds.cantidad_bloques, 0) AS cantidad_bloques,
+                   -- Cada bloque de 30 minutos disponible en bloquesDisponibles equivale a un cupo.
+                   COALESCE(ds.cantidad_bloques, 0) AS cupos_disponibles,
+                   COALESCE(ds.bloques_disponibles, '[]'::jsonb) AS bloques_disponibles
             FROM Sede s
             CROSS JOIN punto_tutor pt
-            JOIN disponibilidad_sede ds ON ds.idSede = s.idSede
+            LEFT JOIN disponibilidad_sede ds ON ds.idSede = s.idSede
             WHERE s.ubicacion IS NOT NULL
               AND (
                   $4::double precision IS NULL
@@ -169,6 +172,7 @@ async function getSedesCercanasGeoJSON({ lng, lat, fecha, radioMetros = null, li
                             'distanciaMetros', sf.distancia_metros,
                             'distanciaKm', ROUND((sf.distancia_metros / 1000.0)::numeric, 2),
                             'cantidadBloques', sf.cantidad_bloques,
+                            'cuposDisponibles', sf.cupos_disponibles,
                             'bloquesDisponibles', sf.bloques_disponibles
                         )
                     )
