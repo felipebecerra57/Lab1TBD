@@ -11,9 +11,92 @@
       <strong>{{ $route.query.nombreMascota || `Mascota #${$route.query.idMascota}` }}</strong>
     </div>
 
+    <!-- Paso previo para tutores: elegir modalidad antes de consultar disponibilidad -->
+    <section v-if="mostrarSelectorModalidad" class="card modalidad-card">
+      <h2>¿Dónde quieres agendar la cita?</h2>
+      <p class="ayuda">Selecciona la modalidad antes de consultar los bloques disponibles.</p>
+
+      <div class="opciones-modalidad">
+        <button type="button" class="opcion-modalidad" @click="seleccionarModalidad('SEDE')">
+          <span class="opcion-icono">🏥</span>
+          <strong>Cita en sede</strong>
+          <span class="opcion-descripcion">Te atenderemos en la sede del veterinario seleccionado.</span>
+        </button>
+
+        <button type="button" class="opcion-modalidad" @click="seleccionarModalidad('DOMICILIO')">
+          <span class="opcion-icono">🏠</span>
+          <strong>Atención a domicilio</strong>
+          <span class="opcion-descripcion">El veterinario visita la dirección registrada en tu perfil.</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Dirección registrada del tutor (solo modalidad domicilio) -->
+    <section v-if="modalidad === 'DOMICILIO'" class="card direccion-card">
+      <div class="filtro-header">
+        <h2>Dirección registrada</h2>
+        <button
+            type="button"
+            class="btn-secundario btn-cambiar-modalidad"
+            @click="cambiarModalidad"
+        >
+          Cambiar modalidad
+        </button>
+      </div>
+      <p v-if="cargandoDireccion || cargandoCobertura" class="mensaje ayuda">
+        Cargando tu dirección y la cobertura de las sedes...
+      </p>
+      <template v-else>
+        <p v-if="errorDireccion" class="mensaje error">{{ errorDireccion }}</p>
+        <template v-else-if="ubicacionTutor">
+          <p v-if="direccionTutorTexto" class="direccion-texto">{{ direccionTutorTexto }}</p>
+          <p v-else class="mensaje error">
+            No tienes una dirección registrada. Debes registrarla antes de agendar a domicilio.
+          </p>
+          <p v-if="!ubicacionTutor.ubicacion" class="mensaje error">
+            No tienes una ubicación GPS registrada. Debes registrarla antes de agendar a domicilio.
+          </p>
+        </template>
+
+        <p v-if="errorCobertura" class="mensaje error">{{ errorCobertura }}</p>
+        <template v-else-if="ubicacionTutor?.ubicacion">
+          <p v-if="sedesCoberturaDentro.length" class="cobertura-asociada">
+            La cita a domicilio quedará asociada a la sede:
+            <strong>{{ nombresSedes(sedesCoberturaDentro) }}</strong>.
+          </p>
+          <div v-else class="notificacion-fuera">
+            <p>Estás fuera de nuestro rango de cobertura a domicilio :(, no se podrá agendar una cita a domicilio. Por favor, selecciona una cita en la sede de tu preferencia o actualiza tu dirección.</p>
+            <div class="notificacion-acciones">
+              <button type="button" class="btn-primario" @click="seleccionarModalidad('SEDE')">
+                Seleccionar cita en sede
+              </button>
+              <button type="button" class="btn-secundario" title="Próximamente">
+                Actualizar mi dirección
+              </button>
+            </div>
+          </div>
+          <MapaCobertura
+              :coberturas="sedesCobertura"
+              :punto="ubicacionTutor.ubicacion"
+              :estado="estadoCoberturaTutor"
+          />
+        </template>
+      </template>
+    </section>
+
     <!-- Formulario de búsqueda (solo debe aparecer una vez) -->
-    <section class="card filtro-card">
-      <h2>Consultar disponibilidad</h2>
+    <section v-if="mostrarFiltros" class="card filtro-card">
+      <div class="filtro-header">
+        <h2>Consultar disponibilidad</h2>
+        <button
+            v-if="puedeReservar && modalidad === 'SEDE'"
+            type="button"
+            class="btn-secundario btn-cambiar-modalidad"
+            @click="cambiarModalidad"
+        >
+          Cambiar modalidad
+        </button>
+      </div>
       <form @submit.prevent="consultarDisponibilidad" class="form-filtro">
         <div class="campo">
           <label for="veterinario">Veterinario *</label>
@@ -77,6 +160,11 @@
             </span>
           </div>
 
+          <span class="sede-bloque">
+            📍 {{ modalidad === 'DOMICILIO' ? 'Sede asociada' : 'Sede' }}:
+            {{ nombreSede(idSedeDeBloque(bloque)) }}
+          </span>
+
           <button
               v-if="puedeReservar"
               type="button"
@@ -96,6 +184,9 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getVeterinarios, getBloquesLibres } from '../services/agendaService';
+import { getUbicacionTutor, getSedes, getCoberturaSede } from '../services/ubicacionService';
+import { estadoPuntoEnPoligono } from '../utils/geo.js';
+import MapaCobertura from '../components/MapaCobertura.vue';
 import { jwtDecode } from 'jwt-decode';
 import { agendarCita } from '../services/agendaService';
 
@@ -103,6 +194,13 @@ const veterinarios = ref([]);
 const idVeterinario = ref('');
 const fecha = ref('');
 const bloques = ref([]);
+const modalidad = ref(null);
+const ubicacionTutor = ref(null);
+const sedesCobertura = ref([]);
+const cargandoDireccion = ref(false);
+const cargandoCobertura = ref(false);
+const errorDireccion = ref('');
+const errorCobertura = ref('');
 
 const cargando = ref(false);
 const consultado = ref(false);
@@ -128,6 +226,161 @@ function obtenerRolUsuario() {
 
 const rolUsuario = ref(obtenerRolUsuario());
 const puedeReservar = computed(() => rolUsuario.value === 'TUTOR');
+const mostrarSelectorModalidad = computed(() => puedeReservar.value && modalidad.value === null);
+const direccionTutorTexto = computed(() => formatearDireccion(ubicacionTutor.value?.direccion));
+const sedesCoberturaDentro = computed(() => evaluarCoberturaTutor('DENTRO'));
+const estadoCoberturaTutor = computed(() => {
+  if (!ubicacionTutor.value?.ubicacion) return 'SIN_UBICACION';
+  if (sedesCoberturaDentro.value.length) return 'DENTRO';
+  if (evaluarCoberturaTutor('BORDE').length) return 'BORDE';
+  return 'FUERA';
+});
+const mostrarFiltros = computed(() => {
+  if (!puedeReservar.value) return true;
+  if (modalidad.value === 'SEDE') return true;
+  if (modalidad.value !== 'DOMICILIO') return false;
+  return (
+    !cargandoDireccion.value &&
+    !cargandoCobertura.value &&
+    !errorDireccion.value &&
+    !errorCobertura.value &&
+    Boolean(ubicacionTutor.value?.ubicacion) &&
+    Boolean(direccionTutorTexto.value) &&
+    sedesCoberturaDentro.value.length > 0
+  );
+});
+
+function evaluarCoberturaTutor(estadoBuscado) {
+  const punto = ubicacionTutor.value?.ubicacion;
+  if (!punto) return [];
+  return sedesCobertura.value.filter(sede =>
+    sede.area_cobertura &&
+    estadoPuntoEnPoligono(punto, sede.area_cobertura) === estadoBuscado
+  );
+}
+
+function nombresSedes(sedes) {
+  return sedes.map(sede => sede.nombre || `Sede #${sede.idSede}`).join(', ');
+}
+
+function nombreSede(idSede) {
+  const sede = sedesCobertura.value.find(item => Number(item.idSede) === Number(idSede));
+  return sede?.nombre || `Sede #${idSede}`;
+}
+
+function idSedeDeBloque(bloque) {
+  const vetSeleccionado = veterinarios.value.find(
+    v => String(obtenerId(v)) === String(idVeterinario.value)
+  );
+  return bloque.idSede ?? bloque.idsede ?? route.query.sede
+    ?? vetSeleccionado?.idsede ?? vetSeleccionado?.idSede ?? null;
+}
+
+function esSedeNoHabitual(bloque) {
+  if (!puedeReservar.value || modalidad.value !== 'SEDE') return false;
+  const idSede = Number(idSedeDeBloque(bloque));
+  if (!idSede || !sedesCoberturaDentro.value.length) return false;
+  return !sedesCoberturaDentro.value.some(sede => Number(sede.idSede) === idSede);
+}
+
+function crearPuntoSede(sede) {
+  if (sede.ubicacionGeoJson?.type === 'Point') return sede.ubicacionGeoJson;
+  if (sede.latitud === null || sede.latitud === undefined) return null;
+  if (sede.longitud === null || sede.longitud === undefined) return null;
+  const lat = Number(sede.latitud);
+  const lng = Number(sede.longitud);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { type: 'Point', coordinates: [lng, lat] };
+}
+
+function formatearDireccion(direccion) {
+  if (!direccion) return '';
+  const calleNumero = [direccion.calle, direccion.numero]
+    .filter(valor => valor !== null && valor !== undefined && String(valor).trim() !== '')
+    .map(valor => String(valor).trim())
+    .join(' ');
+  const comuna = direccion.comuna ? String(direccion.comuna).trim() : '';
+  return [calleNumero, comuna].filter(Boolean).join(', ');
+}
+
+async function cargarUbicacionTutor() {
+  cargandoDireccion.value = true;
+  errorDireccion.value = '';
+  try {
+    ubicacionTutor.value = await getUbicacionTutor();
+  } catch (err) {
+    ubicacionTutor.value = null;
+    errorDireccion.value = err.response?.data?.error || 'No se pudo obtener tu dirección registrada.';
+    console.error('Error al obtener la ubicación del tutor:', err);
+  } finally {
+    cargandoDireccion.value = false;
+  }
+}
+
+async function cargarCoberturaSedes() {
+  cargandoCobertura.value = true;
+  errorCobertura.value = '';
+  sedesCobertura.value = [];
+  try {
+    const sedes = await getSedes();
+    const listaSedes = Array.isArray(sedes) ? sedes : (sedes.sedes || []);
+    const coberturas = await Promise.all(listaSedes.map(async sede => {
+      try {
+        const data = await getCoberturaSede(sede.idSede);
+        return {
+          idSede: sede.idSede,
+          nombre: sede.nombre,
+          calle: sede.calle,
+          numero: sede.numero,
+          comuna: sede.comuna,
+          ubicacion: crearPuntoSede(sede),
+          area_cobertura: data.area_cobertura
+        };
+      } catch (err) {
+        console.error(`Error al obtener cobertura de la sede ${sede.idSede}:`, err);
+        return {
+          idSede: sede.idSede,
+          nombre: sede.nombre,
+          calle: sede.calle,
+          numero: sede.numero,
+          comuna: sede.comuna,
+          ubicacion: crearPuntoSede(sede),
+          area_cobertura: null
+        };
+      }
+    }));
+    sedesCobertura.value = coberturas;
+  } catch (err) {
+    sedesCobertura.value = [];
+    errorCobertura.value = err.response?.data?.error || 'No se pudo obtener la cobertura de las sedes.';
+    console.error('Error al obtener las sedes para cobertura:', err);
+  } finally {
+    cargandoCobertura.value = false;
+  }
+}
+
+async function seleccionarModalidad(nuevaModalidad) {
+  modalidad.value = nuevaModalidad;
+  error.value = '';
+  if (nuevaModalidad === 'DOMICILIO') {
+    await Promise.all([cargarUbicacionTutor(), cargarCoberturaSedes()]);
+  } else if (!ubicacionTutor.value && !sedesCobertura.value.length && !cargandoCobertura.value) {
+    await Promise.all([cargarUbicacionTutor(), cargarCoberturaSedes()]);
+  }
+}
+
+function cambiarModalidad() {
+  modalidad.value = null;
+  idVeterinario.value = '';
+  fecha.value = '';
+  bloques.value = [];
+  consultado.value = false;
+  error.value = '';
+  ubicacionTutor.value = null;
+  sedesCobertura.value = [];
+  errorDireccion.value = '';
+  errorCobertura.value = '';
+}
 
 // Al cambiar veterinario o fecha se ocultan los bloques de la consulta anterior
 watch([idVeterinario, fecha], () => {
@@ -171,8 +424,13 @@ const veterinariosFiltrados = computed(() => {
 });
 
 onMounted(async () => {
+  const tareas = [getVeterinarios()];
+  if (puedeReservar.value) {
+    tareas.push(cargarUbicacionTutor(), cargarCoberturaSedes());
+  }
+
   try {
-    const data = await getVeterinarios();
+    const [data] = await Promise.all(tareas);
     veterinarios.value = Array.isArray(data) ? data : (data.vets || data.data || []);
   } catch (err) {
     error.value = 'No se pudo cargar la lista de veterinarios.';
@@ -241,6 +499,25 @@ async function confirmarYAgendar(bloque) {
     return;
   }
 
+  const esDomicilio = modalidad.value === 'DOMICILIO';
+  let direccionDomicilio = null;
+
+  if (esDomicilio) {
+    if (cargandoDireccion.value) {
+      error.value = 'Espera mientras se carga tu dirección registrada.';
+      return;
+    }
+    direccionDomicilio = direccionTutorTexto.value;
+    if (!direccionDomicilio) {
+      error.value = 'No tienes una dirección registrada. Debes registrarla antes de agendar a domicilio.';
+      return;
+    }
+    if (!ubicacionTutor.value?.ubicacion) {
+      error.value = 'No tienes una ubicación GPS registrada. Debes registrarla antes de agendar a domicilio.';
+      return;
+    }
+  }
+
   // 1. Preferir la sede del bloque; si no viene, usar la del veterinario o de la URL
   const vetSeleccionado = veterinarios.value.find(
       v => String(obtenerId(v)) === String(idVeterinario.value)
@@ -254,7 +531,15 @@ async function confirmarYAgendar(bloque) {
   }
 
   const hora = formatearHora(bloque.horaInicio || bloque.inicio || bloque);
-  const confirmar = confirm(`¿Deseas confirmar la cita para el ${formatearFechaVisual(fecha.value)} a las ${hora}?`);
+  const advertenciaSede = !esDomicilio && esSedeNoHabitual(bloque)
+    ? `Esta cita se realizará en la ${nombreSede(idSede)}, tu sede habitual es ${nombresSedes(sedesCoberturaDentro.value)}, ¿deseas continuar?`
+    : null;
+  const mensajeConfirmacion = advertenciaSede || (
+    esDomicilio
+      ? `¿Deseas confirmar la cita a domicilio para el ${formatearFechaVisual(fecha.value)} a las ${hora} en ${direccionDomicilio}?`
+      : `¿Deseas confirmar la cita para el ${formatearFechaVisual(fecha.value)} a las ${hora}?`
+  );
+  const confirmar = confirm(mensajeConfirmacion);
   if (!confirmar) return;
 
   agendando.value = true;
@@ -264,13 +549,19 @@ async function confirmarYAgendar(bloque) {
     // 2. Construir timestamp exacto (YYYY-MM-DD HH:mm:ss)
     const fechaHora = `${fecha.value} ${hora}:00`;
 
-    // 3. Enviar los 4 campos requeridos por el backend
-    await agendarCita({
+    // 3. Enviar la cita. En modalidad SEDE se mantiene el payload original.
+    const datosCita = {
       fecha: fechaHora,
       idVeterinario: Number(idVeterinario.value),
       idMascota: Number(idMascota),
       idSede: Number(idSede)
-    });
+    };
+    if (esDomicilio) {
+      datosCita.modalidad = 'DOMICILIO';
+      datosCita.direccionDomicilio = direccionDomicilio;
+    }
+
+    await agendarCita(datosCita);
 
     alert('¡Cita agendada exitosamente!');
     router.push('/tutor/mascotas');
@@ -326,6 +617,102 @@ async function confirmarYAgendar(bloque) {
   display: flex;
   gap: 1rem;
   align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.filtro-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.filtro-header h2 {
+  margin: 0;
+}
+
+.btn-cambiar-modalidad {
+  font-size: 0.85rem;
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+
+.opciones-modalidad {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.opcion-modalidad {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 1.25rem;
+  border: 2px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  color: #1e293b;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.opcion-modalidad:hover {
+  border-color: #2c6e49;
+  background-color: #f0fdf4;
+}
+
+.opcion-icono {
+  font-size: 1.5rem;
+}
+
+.opcion-descripcion {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: #64748b;
+}
+
+.direccion-card {
+  border-left: 4px solid #0284c7;
+  background-color: #f0f9ff;
+}
+
+.direccion-texto {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #0c4a6e;
+}
+
+.cobertura-asociada {
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #86efac;
+  border-radius: 6px;
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.notificacion-fuera {
+  margin-top: 0.75rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+  background-color: #fef2f2;
+  color: #991b1b;
+}
+
+.notificacion-fuera p {
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+}
+
+.notificacion-acciones {
+  display: flex;
+  gap: 0.75rem;
   flex-wrap: wrap;
 }
 
@@ -396,6 +783,12 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+
+.sede-bloque {
+  font-size: 0.78rem;
+  color: #475569;
+  text-align: center;
 }
 
 .bloque-hora {

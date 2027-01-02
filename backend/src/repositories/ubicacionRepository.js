@@ -6,7 +6,8 @@ async function actualizarUbicacionTutor(idTutor, lng, lat) {
          SET ubicacion = ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)
          WHERE idTutor = $3
          RETURNING idTutor,
-                   ST_AsGeoJSON(ubicacion)::jsonb AS ubicacion`,
+                   ST_AsGeoJSON(ubicacion)::jsonb AS ubicacion,
+                   calle, numero, comuna`,
         [lng, lat, idTutor]
     );
     return rows[0] || null;
@@ -15,7 +16,8 @@ async function actualizarUbicacionTutor(idTutor, lng, lat) {
 async function obtenerUbicacionTutor(idTutor) {
     const { rows } = await pool.query(
         `SELECT idTutor,
-                ST_AsGeoJSON(ubicacion)::jsonb AS ubicacion
+                ST_AsGeoJSON(ubicacion)::jsonb AS ubicacion,
+                calle, numero, comuna
          FROM Tutor
          WHERE idTutor = $1`,
         [idTutor]

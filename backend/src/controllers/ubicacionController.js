@@ -72,6 +72,14 @@ function validarGeoJSONPoligono(geo) {
     return { ok: true };
 }
 
+function construirDireccionTutor(resultado) {
+    return {
+        calle: resultado.calle ?? null,
+        numero: resultado.numero ?? null,
+        comuna: resultado.comuna ?? null
+    };
+}
+
 async function actualizarUbicacionTutor(req, res) {
     try {
         const idTutor = Number(req.usuario.idUsuario);
@@ -88,7 +96,8 @@ async function actualizarUbicacionTutor(req, res) {
         return res.status(200).json({
             mensaje: 'Ubicación actualizada correctamente',
             idTutor: resultado.idTutor,
-            ubicacion: resultado.ubicacion
+            ubicacion: resultado.ubicacion,
+            direccion: construirDireccionTutor(resultado)
         });
     } catch (e) {
         console.error('Error al actualizar ubicación del tutor:', e);
@@ -107,7 +116,8 @@ async function obtenerUbicacionTutor(req, res) {
 
         return res.status(200).json({
             idTutor: resultado.idTutor,
-            ubicacion: resultado.ubicacion
+            ubicacion: resultado.ubicacion,
+            direccion: construirDireccionTutor(resultado)
         });
     } catch (e) {
         console.error('Error al obtener ubicación del tutor:', e);
