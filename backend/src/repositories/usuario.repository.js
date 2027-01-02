@@ -39,15 +39,21 @@ async function obtenerTutores() {
         SELECT u.idUsuario, u.email, t.rut, t.telefono 
         FROM Usuario u 
         JOIN Tutor t ON u.idUsuario = t.idTutor
+        ORDER BY u.idUsuario
     `);
     return rows;
 }
 
 async function obtenerPersonal() {
     const { rows } = await pool.query(`
-        SELECT u.idUsuario, u.email, e.nombreEmp, e.apellidoEmp, e.rut, e.telefono 
+        SELECT u.idUsuario, u.email, e.nombreEmp, e.apellidoEmp, e.rut, e.telefono, v.especialidad,
+               CASE WHEN a.idAdministrador IS NOT NULL THEN 'ADMIN'
+                    WHEN v.idVeterinario IS NOT NULL THEN 'VET' END AS rol
         FROM Usuario u 
         JOIN Empleado e ON u.idUsuario = e.idEmpleado
+        LEFT JOIN Veterinario v ON v.idVeterinario = e.idEmpleado
+        LEFT JOIN Administrador a ON a.idAdministrador = e.idEmpleado
+        ORDER BY u.idUsuario
     `);
     return rows;
 }
@@ -100,6 +106,10 @@ async function actualizarEmpleado(id, nombre, apellido, rut, telefono) {
     return rowCount > 0;
 }
 
+async function actualizarEspecialidad(id, especialidad) {
+    await pool.query('UPDATE Veterinario SET especialidad = $1 WHERE idVeterinario = $2', [especialidad, id]);
+}
+
 // DELETE: Elimina el usuario base (PostgreSQL hará el CASCADE a las demás tablas)
 async function eliminarUsuario(id) {
     const { rowCount } = await pool.query('DELETE FROM Usuario WHERE idUsuario = $1', [id]);
@@ -118,5 +128,6 @@ module.exports = {
     obtenerVeterinarioPorId,
     actualizarTutor,
     actualizarEmpleado,
+    actualizarEspecialidad,
     eliminarUsuario
 };

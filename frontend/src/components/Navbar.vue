@@ -8,6 +8,8 @@
       <!-- Enlaces exclusivos para ADMINISTRADOR -->
       <template v-if="rol === 'ADMIN'">
         <li><router-link to="/admin/sedes">Sedes</router-link></li>
+        <li><router-link to="/admin/usuarios">Usuarios</router-link></li>
+        <li><router-link to="/alergias">Alergias</router-link></li>
         <li><router-link to="/admin/turnos">Turnos</router-link></li>
         <li><router-link to="/admin/inventario">Inventario</router-link></li>
         <li><router-link to="/admin/especies">Especies</router-link></li>
@@ -22,6 +24,7 @@
       <template v-if="rol === 'VET'">
         <li><router-link to="/vet/atencion">Atención Clínica</router-link></li>
         <li><router-link to="/vet/vacunacion">Vacunación</router-link></li>
+        <li><router-link to="/alergias">Alergias</router-link></li>
         <li><router-link to="/vet/agenda">Agenda</router-link></li>
       </template>
 

@@ -20,6 +20,18 @@ const routes = [
         component: () => import('../views/RegistroView.vue')
     },
     {
+        path: '/admin/usuarios',
+        name: 'AdminUsuarios',
+        component: () => import('../views/AdminUsuariosView.vue'),
+        meta: { requiresAuth: true, rol: 'ADMIN' }
+    },
+    {
+        path: '/alergias',
+        name: 'Alergias',
+        component: () => import('../views/AdminAlergiasView.vue'),
+        meta: { requiresAuth: true, rol: ['ADMIN', 'VET'] }
+    },
+    {
         path: '/admin/auditoria',
         name: 'AdminAuditoria',
         component: () => import('../views/AdminAuditoriaView.vue'),
