@@ -58,6 +58,12 @@ const routes = [
         meta: { requiresAuth: true, rol: 'TUTOR' }
     },
     {
+        path: '/tutor/sedes',
+        name: 'TutorSedes',
+        component: () => import('../views/TutorSedesView.vue'),
+        meta: { requiresAuth: true, rol: 'TUTOR' }
+    },
+    {
         // Pantalla del veterinario: registrar y revisar atenciones clínicas
         path: '/vet/atencion',
         name: 'VetAtencion',
